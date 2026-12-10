@@ -14,22 +14,33 @@ Unity が生成した `.csproj` を MSBuild を通さずに XML から読み、R
    dotnet --version   # 10.x と表示されれば OK
    ```
 
-2. **Unity 側で .csproj を生成する。** 対象の Unity プロジェクトを開き、
-   `Edit > Preferences > External Tools` で `Regenerate project files` を押します。
-   Unity プロジェクトのルートに `Assembly-CSharp.csproj` などができていれば OK です。
-   一度 Unity でコンパイルが通っている状態（`Library/ScriptAssemblies` がある状態）にしておいてください。
-
-3. **このリポジトリを取得して実行する。**
+2. **このリポジトリを取得する。** 以降のコマンドはリポジトリのルートで実行します。
 
    ```powershell
    git clone https://github.com/chinpanGX/csharp-mcp.git
    cd csharp-mcp
-   git checkout phase0/scaffold
-   cd spikes/RoslynUnityProbe
-   dotnet run -c Release -- "C:\path\to\YourUnityProject" --repeat 2
    ```
 
-4. 実行したフォルダに `roslyn-probe-result.txt` ができます。中身をそのまま共有してください。
+3. **Unity 側で .csproj を生成する。** 対象の Unity プロジェクトを開き、
+   `Edit > Preferences > External Tools` で `Regenerate project files` を押します。
+   Unity プロジェクトのルートに `Assembly-CSharp.csproj` などができていれば OK です。
+   一度 Unity でコンパイルが通っている状態（`Library/ScriptAssemblies` がある状態）にしておいてください。
+
+   リポジトリ内の `tests/fixtures/UnityProbeProject` は、Unity を閉じた状態でバッチモードでも生成できます。
+   Unity の External Tools で外部エディターを設定しておいてください。
+   終了コードが 0 以外なら `tests\fixtures\UnityProbeProject\sync.log` を確認してください。
+
+   ```powershell
+   $p = Start-Process "C:\Program Files\Unity\Hub\Editor\6000.6.10f1\Editor\Unity.exe" -Wait -PassThru -ArgumentList '-batchmode','-quit','-projectPath','tests\fixtures\UnityProbeProject','-executeMethod','Probe.Editor.ProjectFiles.Sync','-logFile','tests\fixtures\UnityProbeProject\sync.log'; $p.ExitCode
+   ```
+
+4. **検証ツールを実行する。** パスは対象の Unity プロジェクトのルートです。
+
+   ```powershell
+   dotnet run -c Release --project spikes/RoslynUnityProbe -- "tests\fixtures\UnityProbeProject" --repeat 2
+   ```
+
+5. 実行したフォルダに `roslyn-probe-result.txt` ができます。中身をそのまま共有してください。
 
 ## 結果の見方
 
