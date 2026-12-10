@@ -26,7 +26,7 @@ Unity が生成した `.csproj` を MSBuild を通さずに XML から読み、R
    cd csharp-mcp
    git checkout phase0/scaffold
    cd spikes/RoslynUnityProbe
-   dotnet run -c Release -- "C:\path\to\YourUnityProject"
+   dotnet run -c Release -- "C:\path\to\YourUnityProject" --repeat 2
    ```
 
 4. 実行したフォルダに `roslyn-probe-result.txt` ができます。中身をそのまま共有してください。
