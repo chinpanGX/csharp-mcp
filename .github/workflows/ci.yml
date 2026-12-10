@@ -2,7 +2,13 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# 同じ PR やブランチで新しい実行が始まったら、古い実行は止める
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust:
@@ -35,3 +41,35 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - run: dotnet build spikes/RoslynUnityProbe -c Release
+
+  hooks:
+    name: Hooks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # macOS は標準の bash 3.2 でも動くことを確かめる
+      - if: runner.os == 'macOS'
+        run: /bin/bash tests/hooks/guard-git.test.sh
+      # Windows は Git Bash で動かす(Claude Code がフックに使うのと同じ)
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: bash tests/hooks/guard-git.test.sh
+
+  # ブランチ保護の必須チェックはこのジョブだけにする。
+  # マトリクスやジョブを増減しても保護設定を変えずに済む。
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [rust, dotnet, hooks]
+    runs-on: ubuntu-latest
+    steps:
+      - name: すべてのジョブが成功したか確認
+        run: |
+          echo '${{ toJSON(needs) }}'
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "true" ]; then
+            exit 1
+          fi
