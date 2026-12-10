@@ -19,6 +19,7 @@ done
 # $1=期待(block|allow) $2=現在ブランチ(main|feature) $3=コマンド文字列
 check() {
   local expect="$1" branch="$2" cmd="$3" escaped input code
+  [ -n "${HOOK_TEST_VERBOSE:-}" ] && echo "case: $expect $branch $cmd"
   escaped="${cmd//\\/\\\\}"
   escaped="${escaped//\"/\\\"}"
   escaped="${escaped//$'\n'/\\n}"
