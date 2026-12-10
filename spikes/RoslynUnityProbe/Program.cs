@@ -3,6 +3,7 @@
 //
 // 使い方: dotnet run -c Release -- <Unityプロジェクトのルート> [--repeat N] [--no-generators]
 // 結果はコンソールと roslyn-probe-result.txt に出力する（ソースコード本文は出力しない）。
+// csproj は全 PropertyGroup の値を Condition を見ずにまとめて読む（Debug/Release が混ざる）。検証用の簡略化。
 //
 // --repeat N: 構築からコンパイルまでを N 回繰り返す（2 回目以降はディスクキャッシュが温まった状態の時間）。
 // --no-generators: csproj の <Analyzer> を読み込まない（ソースジェネレーターを動かさない）。
@@ -91,12 +92,14 @@ async Task RunOnce(bool detailed)
     // 1. XML を読む
     var projects = csprojPaths.Select(UnityCsproj.Load).ToList();
     var xmlMs = phase.ElapsedMilliseconds;
+    Log($"sdk-style csproj: {projects.Count(p => p.IsSdkStyle)} / {projects.Count}");
 
     var ids = projects.ToDictionary(p => p.Path, p => ProjectId.CreateNewId(p.Name), StringComparer.OrdinalIgnoreCase);
     var refCache = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
     var analyzerCache = new Dictionary<string, AnalyzerFileReference>(StringComparer.OrdinalIgnoreCase);
     var missingRefs = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
     var missingSources = 0;
+    var unresolvedProjectRefs = 0;
     long sourceMs = 0, dllMs = 0, analyzerMs = 0;
     var slowDlls = new List<(string Path, long Ms, long Bytes)>();
 
@@ -153,6 +156,7 @@ async Task RunOnce(bool detailed)
         }
         analyzerMs += phase.ElapsedMilliseconds;
 
+        unresolvedProjectRefs += p.ProjectReferences.Count(r => !ids.ContainsKey(r));
         var projectRefs = p.ProjectReferences
             .Where(ids.ContainsKey)
             .Select(r => new ProjectReference(ids[r]))
@@ -211,6 +215,7 @@ async Task RunOnce(bool detailed)
         }
     }
     Log($"missing source files: {missingSources}");
+    Log($"unresolved ProjectReferences: {unresolvedProjectRefs}");
     Log($"missing HintPath dlls: {missingRefs.Count}");
     if (detailed)
     {
@@ -236,19 +241,17 @@ async Task RunOnce(bool detailed)
 
     // 3. プロジェクトごとにコンパイルして型解決を数える
     long allTypeRefs = 0, allErrorTypeRefs = 0, allErrors = 0, allGenerated = 0;
+    long allGeneratedTypeRefs = 0, allGeneratedErrorTypeRefs = 0;
+    var errorSamples = new List<string>();
     var diagById = new Dictionary<string, (int Count, string Example)>();
     var compileWatch = Stopwatch.StartNew();
-    long generatorMs = 0;
     foreach (var project in solution.Projects.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
     {
         var sw = Stopwatch.StartNew();
         var compilation = await project.GetCompilationAsync();
         if (compilation is null) continue;
-        var compileMs = sw.ElapsedMilliseconds;
-
         var generated = (await project.GetSourceGeneratedDocumentsAsync()).Count();
         allGenerated += generated;
-        generatorMs += sw.ElapsedMilliseconds - compileMs;
 
         var objectResolved = compilation.GetSpecialType(SpecialType.System_Object).TypeKind != TypeKind.Error;
         var monoBehaviour = compilation.GetTypeByMetadataName("UnityEngine.MonoBehaviour") is not null;
@@ -258,18 +261,43 @@ async Task RunOnce(bool detailed)
             diagById[d.Id] = diagById.TryGetValue(d.Id, out var v) ? (v.Count + 1, v.Example) : (1, d.GetMessage());
         }
 
-        long typeRefs = 0, errorTypeRefs = 0;
+        // 型参照を数える。ユーザーのファイルだけを対象にし、生成コードは別に数える。
+        // Foo? / Foo[] / Foo* の内側と、int などの組み込み型は数えない。
+        long typeRefs = 0, errorTypeRefs = 0, generatedTypeRefs = 0, generatedErrorTypeRefs = 0;
+        var userFiles = project.Documents.Select(d => d.FilePath).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tree in compilation.SyntaxTrees)
         {
+            var isUser = userFiles.Contains(tree.FilePath);
             var model = compilation.GetSemanticModel(tree);
             var rootNode = await tree.GetRootAsync();
             foreach (var t in rootNode.DescendantNodes().OfType<TypeSyntax>())
             {
-                if (t.Parent is QualifiedNameSyntax || !SyntaxFacts.IsInTypeOnlyContext(t)) continue;
-                typeRefs++;
-                if (model.GetTypeInfo(t).Type is { TypeKind: TypeKind.Error }) errorTypeRefs++;
+                if (t is PredefinedTypeSyntax) continue;
+                if (t.Parent is QualifiedNameSyntax or NullableTypeSyntax or ArrayTypeSyntax or PointerTypeSyntax) continue;
+                if (!SyntaxFacts.IsInTypeOnlyContext(t)) continue;
+                var isError = model.GetTypeInfo(t).Type is { TypeKind: TypeKind.Error };
+                if (isUser)
+                {
+                    typeRefs++;
+                    if (isError)
+                    {
+                        errorTypeRefs++;
+                        if (errorSamples.Count < 10)
+                        {
+                            var line = t.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                            errorSamples.Add($"{Path.GetRelativePath(root, tree.FilePath)}:{line} parent={t.Parent?.Kind()}");
+                        }
+                    }
+                }
+                else
+                {
+                    generatedTypeRefs++;
+                    if (isError) generatedErrorTypeRefs++;
+                }
             }
         }
+        allGeneratedTypeRefs += generatedTypeRefs;
+        allGeneratedErrorTypeRefs += generatedErrorTypeRefs;
 
         allTypeRefs += typeRefs;
         allErrorTypeRefs += errorTypeRefs;
@@ -277,12 +305,16 @@ async Task RunOnce(bool detailed)
         if (detailed)
         {
             var ratio = typeRefs == 0 ? 0 : 100.0 * errorTypeRefs / typeRefs;
-            Log($"[{project.Name}] docs={project.DocumentIds.Count} generated={generated} refs={project.MetadataReferences.Count} analyzers={project.AnalyzerReferences.Count} object={(objectResolved ? "ok" : "NG")} MonoBehaviour={(monoBehaviour ? "ok" : "NG")} errors={errors.Count} error_types={errorTypeRefs}/{typeRefs} ({ratio:F2}%) {sw.ElapsedMilliseconds}ms");
+            Log($"[{project.Name}] docs={project.DocumentIds.Count} generated={generated} refs={project.MetadataReferences.Count} analyzers={project.AnalyzerReferences.Count} object={(objectResolved ? "ok" : "NG")} MonoBehaviour={(monoBehaviour ? "ok" : "NG")} errors={errors.Count} error_types={errorTypeRefs}/{typeRefs} ({ratio:F2}%) generated_error_types={generatedErrorTypeRefs}/{generatedTypeRefs} {sw.ElapsedMilliseconds}ms");
         }
     }
 
-    Log($"TOTAL: error_types={allErrorTypeRefs}/{allTypeRefs} ({(allTypeRefs == 0 ? 0 : 100.0 * allErrorTypeRefs / allTypeRefs):F2}%) compile_errors={allErrors} generated_documents={allGenerated}");
-    Log($"time: build_workspace={loadMs}ms compile_and_scan={compileWatch.ElapsedMilliseconds}ms (generated_docs_query={generatorMs}ms) total={total.ElapsedMilliseconds}ms");
+    Log($"TOTAL: error_types={allErrorTypeRefs}/{allTypeRefs} ({(allTypeRefs == 0 ? 0 : 100.0 * allErrorTypeRefs / allTypeRefs):F2}%) generated_error_types={allGeneratedErrorTypeRefs}/{allGeneratedTypeRefs} compile_errors={allErrors} generated_documents={allGenerated}");
+    Log($"time: build_workspace={loadMs}ms compile_and_scan={compileWatch.ElapsedMilliseconds}ms total={total.ElapsedMilliseconds}ms");
+    if (detailed)
+    {
+        foreach (var e in errorSamples) Log($"  unresolved type at {e}");
+    }
     Log($"memory: working_set={Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)}MB");
     if (detailed)
     {
