@@ -53,6 +53,28 @@ pub struct Masked {
     pub inactive_branches: usize,
     /// 対応の取れていないディレクティブ。
     pub issues: Vec<Issue>,
+    /// 採用された条件分岐の範囲（シンボルへの `[#if ...]` 注記用）。
+    pub regions: Vec<Region>,
+}
+
+/// 採用された条件分岐 1 つ分の範囲。行は 0 始まりで、`start..end`（ディレクティブ行を含まない）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Region {
+    pub start: usize,
+    pub end: usize,
+    /// 例: `#if UNITY_EDITOR`、`#elif DEBUG`、`#else`
+    pub label: String,
+}
+
+impl Masked {
+    /// 指定行（0 始まり）を囲む最も内側の採用分岐の注記。
+    pub fn condition_at(&self, line: usize) -> Option<&str> {
+        self.regions
+            .iter()
+            .filter(|r| r.start <= line && line < r.end)
+            .min_by_key(|r| r.end - r.start)
+            .map(|r| r.label.as_str())
+    }
 }
 
 /// `#if` の入れ子 1 段分の状態。
@@ -62,6 +84,8 @@ struct Frame {
     any_taken: bool,
     seen_else: bool,
     line: usize,
+    /// 採用中の分岐の (開始行, 注記)。
+    open: Option<(usize, String)>,
 }
 
 /// 有効な分岐の中で、行をまたいで続く字句の状態。
@@ -83,6 +107,7 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
     let mut inactive_branches = 0;
     let mut stack: Vec<Frame> = Vec::new();
     let mut lex = Lex::Code;
+    let mut regions = Vec::new();
 
     let mut pos = 0;
     while pos < source.len() {
@@ -109,6 +134,7 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                     any_taken: taken,
                     seen_else: false,
                     line: line_no,
+                    open: taken.then(|| (line_no + 1, label("#if", &rest))),
                 });
                 if !taken {
                     inactive_branches += 1;
@@ -122,6 +148,13 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                         kind: IssueKind::Unmatched,
                     }),
                     Some(top) => {
+                        if let Some((start, label)) = top.open.take() {
+                            regions.push(Region {
+                                start,
+                                end: line_no,
+                                label,
+                            });
+                        }
                         if top.seen_else {
                             issues.push(Issue {
                                 line: line_no,
@@ -134,6 +167,14 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                         top.branch_active = taken;
                         top.any_taken |= taken;
                         top.seen_else |= d == Directive::Else;
+                        if taken {
+                            let name = if d == Directive::Else {
+                                "#else"
+                            } else {
+                                "#elif"
+                            };
+                            top.open = Some((line_no + 1, label(name, &rest)));
+                        }
                         if !taken {
                             inactive_branches += 1;
                         }
@@ -142,11 +183,20 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                 LineKind::Directive
             }
             Some((Directive::Endif, _)) => {
-                if stack.pop().is_none() {
-                    issues.push(Issue {
+                match stack.pop() {
+                    None => issues.push(Issue {
                         line: line_no,
                         kind: IssueKind::Unmatched,
-                    });
+                    }),
+                    Some(top) => {
+                        if let Some((start, label)) = top.open {
+                            regions.push(Region {
+                                start,
+                                end: line_no,
+                                label,
+                            });
+                        }
+                    }
                 }
                 LineKind::Directive
             }
@@ -190,6 +240,17 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
         lines,
         inactive_branches,
         issues,
+        regions,
+    }
+}
+
+/// 注記用の文字列。条件式の後ろの `//` コメントは落とす。
+fn label(name: &str, rest: &str) -> String {
+    let cond = rest.split("//").next().unwrap_or("").trim();
+    if cond.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} {cond}")
     }
 }
 
@@ -639,6 +700,17 @@ mod tests {
         let (out, m) = mask(src, &[]);
         assert!(out.contains("class B"));
         assert!(m.issues.is_empty());
+    }
+
+    #[test]
+    fn records_taken_regions_for_annotations() {
+        let src = "a\n#if UNITY_EDITOR // editor only\nb\n#if X\nc\n#else\nd\n#endif\n#endif\ne\n";
+        let (_, m) = mask(src, &["UNITY_EDITOR"]);
+        assert_eq!(m.condition_at(0), None);
+        assert_eq!(m.condition_at(2), Some("#if UNITY_EDITOR"));
+        assert_eq!(m.condition_at(4), Some("#if UNITY_EDITOR"));
+        assert_eq!(m.condition_at(6), Some("#else"));
+        assert_eq!(m.condition_at(9), None);
     }
 
     #[test]

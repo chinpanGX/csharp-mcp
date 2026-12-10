@@ -4,6 +4,7 @@
 //! - [`parse`]: tree-sitter-c-sharp によるパース
 
 pub mod preprocessor;
+pub mod symbols;
 
 use std::collections::HashSet;
 

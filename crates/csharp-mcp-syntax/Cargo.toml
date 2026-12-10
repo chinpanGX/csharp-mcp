@@ -8,5 +8,9 @@ repository.workspace = true
 description = "Syntax layer (layer 1) of csharp-mcp: preprocessor handling and tree-sitter parsing"
 
 [dependencies]
+sha2 = "0.11"
 tree-sitter.workspace = true
 tree-sitter-c-sharp.workspace = true
+
+[dev-dependencies]
+walkdir = "3"
