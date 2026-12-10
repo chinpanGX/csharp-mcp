@@ -5,10 +5,10 @@ on:
     branches: [main]
   pull_request:
 
-# 同じ PR やブランチで新しい実行が始まったら、古い実行は止める
+# PR で新しい実行が始まったら古い実行は止める(main への push は止めない)
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust:
@@ -68,8 +68,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: すべてのジョブが成功したか確認
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "true" ]; then
+          echo "$NEEDS"
+          if [ "$FAILED" = "true" ]; then
             exit 1
           fi
