@@ -1,0 +1,6 @@
+# Assets、Packages、ProjectSettings だけをコミットする
+/*
+!/.gitignore
+!/Assets/
+!/Packages/
+!/ProjectSettings/
