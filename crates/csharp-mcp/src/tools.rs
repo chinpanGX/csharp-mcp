@@ -17,10 +17,33 @@ pub struct Context {
     pub workspace: Workspace,
 }
 
+/// ファイルの文字コード（第1層は UTF-8 のみを正しく扱う）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    Utf8,
+    /// UTF-16 の BOM がある。解析しない。
+    Utf16,
+    /// UTF-8 として不正なバイトがある（Shift_JIS など）。本文の一部が置換文字になる。
+    Other,
+}
+
+impl Encoding {
+    pub fn detect(src: &[u8]) -> Self {
+        if src.starts_with(&[0xFF, 0xFE]) || src.starts_with(&[0xFE, 0xFF]) {
+            Self::Utf16
+        } else if std::str::from_utf8(src).is_err() {
+            Self::Other
+        } else {
+            Self::Utf8
+        }
+    }
+}
+
 /// 解析済みの 1 ファイル。
 pub struct Parsed {
     pub display: String,
     pub source: Vec<u8>,
+    pub encoding: Encoding,
     pub symbols: FileSymbols,
 }
 
@@ -28,20 +51,53 @@ impl Context {
     pub fn parse_file(&self, path: &Path) -> Result<Parsed, String> {
         let source = std::fs::read(path)
             .map_err(|e| format!("cannot read {}: {e}", self.guard.display(path)))?;
+        let encoding = Encoding::detect(&source);
         let defines = self.workspace.defines_for(path);
         let mut parser = csharp_mcp_syntax::new_parser();
-        let symbols = symbols::extract(&mut parser, &source, &defines);
+        // UTF-16 はそのまま解析すると意味のない結果になるので、空として扱う。
+        let symbols = if encoding == Encoding::Utf16 {
+            symbols::extract(&mut parser, b"", &defines)
+        } else {
+            symbols::extract(&mut parser, &source, &defines)
+        };
         Ok(Parsed {
+            encoding,
             display: self.guard.display(path),
             source,
             symbols,
         })
     }
 
-    /// ファイルごとの注意（無効分岐・構文エラー・プリプロセッサの不整合）を見出しに足す。
-    fn file_headers(&self, res: &mut Response, p: &Parsed) {
+    /// ファイルごとの注意（文字コード・無効分岐・構文エラー・プリプロセッサの不整合）を見出しに足す。
+    /// `summarize_inactive` のときは無効分岐の NOTE を出さない（呼び出し側でまとめる）。
+    fn file_headers(&self, res: &mut Response, p: &Parsed, summarize_inactive: bool) {
         let f = &p.symbols;
-        if f.inactive_branches > 0 {
+        match p.encoding {
+            Encoding::Utf8 => {}
+            Encoding::Utf16 => res.header(header(
+                "WARN",
+                "ENCODING",
+                &[
+                    ("path", p.display.clone()),
+                    ("encoding", "utf-16".to_string()),
+                    ("note", "not analyzed; save the file as UTF-8".to_string()),
+                ],
+            )),
+            Encoding::Other => res.header(header(
+                "WARN",
+                "ENCODING",
+                &[
+                    ("path", p.display.clone()),
+                    ("encoding", "non-utf-8".to_string()),
+                    (
+                        "note",
+                        "invalid UTF-8 bytes are shown as U+FFFD; save the file as UTF-8"
+                            .to_string(),
+                    ),
+                ],
+            )),
+        }
+        if f.inactive_branches > 0 && !summarize_inactive {
             res.header(header(
                 "NOTE",
                 "PREPROCESSOR",
@@ -122,7 +178,8 @@ pub struct OutlineOptions {
 
 pub fn get_outline(ctx: &Context, path: &str, opt: &OutlineOptions) -> Result<String, String> {
     let target = ctx.guard.resolve_read(path).map_err(|e| e.to_string())?;
-    let files = if target.is_dir() {
+    let target_is_dir = target.is_dir();
+    let files = if target_is_dir {
         let mut v = Vec::new();
         collect_cs_files(&target, &mut v);
         v
@@ -132,14 +189,16 @@ pub fn get_outline(ctx: &Context, path: &str, opt: &OutlineOptions) -> Result<St
         return Err(format!("not found: {path}"));
     };
 
+    let folder = target_is_dir;
     let mut res = Response::with_limit(opt.limit);
     if files.is_empty() {
         res.header(header("NOTE", "NO_FILES", &[("path", path.to_string())]));
     }
+    let (mut inactive, mut inactive_files, mut not_read) = (0, 0, 0);
     for file in files {
         if res.is_full() {
-            // 上限に達したら、残りは数えるだけにする（読み込みもしない）。
-            res.add_omitted(1);
+            // 上限に達したら、残りのファイルは読まずに数だけ数える。
+            not_read += 1;
             continue;
         }
         let p = match ctx.parse_file(&file) {
@@ -149,14 +208,41 @@ pub fn get_outline(ctx: &Context, path: &str, opt: &OutlineOptions) -> Result<St
                 continue;
             }
         };
-        ctx.file_headers(&mut res, &p);
+        ctx.file_headers(&mut res, &p, folder);
+        if p.symbols.inactive_branches > 0 {
+            inactive += p.symbols.inactive_branches;
+            inactive_files += 1;
+        }
         res.line(format!(
             "# {} (file_hash={})",
             p.display, p.symbols.file_hash
         ));
         for s in visible_symbols(&p.symbols, opt) {
-            res.line(outline_line(s));
+            res.line(outline_line(&p.symbols, s));
         }
+    }
+    if folder && inactive > 0 {
+        res.header(header(
+            "NOTE",
+            "PREPROCESSOR",
+            &[
+                ("inactive_branches", inactive.to_string()),
+                ("files", inactive_files.to_string()),
+            ],
+        ));
+    }
+    if not_read > 0 {
+        res.header(header(
+            "NOTE",
+            "FILES_NOT_READ",
+            &[
+                ("count", not_read.to_string()),
+                (
+                    "note",
+                    "limit reached; narrow path or raise limit".to_string(),
+                ),
+            ],
+        ));
     }
     Ok(res.render())
 }
@@ -179,14 +265,18 @@ fn visible_symbols<'a>(f: &'a FileSymbols, opt: &OutlineOptions) -> Vec<&'a Symb
     out
 }
 
-fn outline_line(s: &Symbol) -> String {
+fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
     let mut decl = String::new();
     for a in &s.attributes {
         decl.push_str(a);
         decl.push(' ');
     }
     decl.push_str(&s.signature);
-    if let Some(c) = &s.condition {
+    // 親の型と同じ条件なら繰り返さない（`#if UNITY_EDITOR` で囲まれたエディター専用クラスなど）。
+    let parent_cond = s.parent.and_then(|p| f.symbols[p].condition.as_ref());
+    if let Some(c) = &s.condition
+        && Some(c) != parent_cond
+    {
         decl.push_str(&format!(" [{c}]"));
     }
     format!(
@@ -212,7 +302,11 @@ fn collect_cs_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
             // 隠しディレクトリと Unity の生成物は見ない。シンボリックリンクはたどらない。
-            if !name.starts_with('.') && !EXCLUDED_DIRS.contains(&name.as_ref()) {
+            // 末尾が `~` のフォルダ（`Samples~` など）は Unity がコンパイルしない。
+            if !name.starts_with('.')
+                && !name.ends_with('~')
+                && !EXCLUDED_DIRS.contains(&name.as_ref())
+            {
                 collect_cs_files(&e.path(), out);
             }
         } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".cs") {
@@ -229,6 +323,7 @@ pub enum Resolved {
     Found(usize),
     /// 同じ名前のシンボルはあるが、ハッシュが違う（宣言が変わった）。
     Stale {
+        index: usize,
         current: String,
     },
     Ambiguous(Vec<String>),
@@ -248,6 +343,7 @@ pub fn resolve_anchor(f: &FileSymbols, input: &str) -> Resolved {
     match (input.contains('#'), by_key.as_slice()) {
         (true, [i]) => {
             return Resolved::Stale {
+                index: *i,
                 current: f.symbols[*i].anchor(),
             };
         }
@@ -264,11 +360,23 @@ pub fn resolve_anchor(f: &FileSymbols, input: &str) -> Resolved {
     let hits: Vec<usize> = (0..f.symbols.len())
         .filter(|&i| name_matches(&f.symbols[i], input))
         .collect();
+    // 型名は自分のコンストラクタ（`.ctor`）とも一致するので、型を優先する。
+    let hits: Vec<usize> = if hits.iter().any(|&i| f.symbols[i].kind == SymbolKind::Type) {
+        hits.into_iter()
+            .filter(|&i| !is_ctor(&f.symbols[i]))
+            .collect()
+    } else {
+        hits
+    };
     match hits.as_slice() {
         [] => Resolved::NotFound,
         [i] => Resolved::Found(*i),
         _ => Resolved::Ambiguous(hits.iter().map(|&i| f.symbols[i].anchor()).collect()),
     }
+}
+
+fn is_ctor(s: &Symbol) -> bool {
+    s.kind == SymbolKind::Method && (s.fq_name.contains(".ctor(") || s.fq_name.contains(".cctor("))
 }
 
 fn name_matches(s: &Symbol, input: &str) -> bool {
@@ -304,7 +412,7 @@ pub fn get_symbol_body(
     let f = &p.symbols;
 
     let mut res = Response::default();
-    ctx.file_headers(&mut res, &p);
+    ctx.file_headers(&mut res, &p, false);
     let mut found = Vec::new();
     let mut problems = Vec::new();
     for a in anchors {
@@ -314,10 +422,11 @@ pub fn get_symbol_body(
                     found.push(i);
                 }
             }
-            Resolved::Stale { current } => {
-                problems.push(format!(
-                    "{a}: anchor is stale (declaration changed); current anchor is {current}"
-                ));
+            Resolved::Stale { index, current } => {
+                // 読み取りなので現在の本文を返し、アンカーが変わったことを警告する。
+                if !found.contains(&index) {
+                    found.push(index);
+                }
                 res.header(header(
                     "WARN",
                     "ANCHOR_STALE",
@@ -397,12 +506,21 @@ pub fn get_symbol_body(
     Ok(res.render())
 }
 
-/// 宣言の本文。インデントを保つため、開始行の行頭から切り出す。改行は LF にそろえる。
+/// 宣言の本文。前が空白だけならインデントを保つため行頭から切り出し、
+/// 同じ行の前に別のコードがあれば宣言の先頭から切り出す。改行は LF にそろえる。
 fn body_text(src: &[u8], s: &Symbol) -> String {
-    let start = src[..s.byte_range.start]
+    let line_start = src[..s.byte_range.start]
         .iter()
         .rposition(|&b| b == b'\n' || b == b'\r')
         .map_or(0, |i| i + 1);
+    let only_indent = src[line_start..s.byte_range.start]
+        .iter()
+        .all(|&b| b == b' ' || b == b'\t');
+    let start = if only_indent {
+        line_start
+    } else {
+        s.byte_range.start
+    };
     String::from_utf8_lossy(&src[start..s.byte_range.end])
         .replace("\r\n", "\n")
         .replace('\r', "\n")
@@ -579,10 +697,22 @@ namespace Game
             "{amb}"
         );
 
-        // 古いハッシュ: 現在のアンカーを教える
+        // 古いハッシュ: 現在の本文を返し、現在のアンカーを警告で教える
         let stale = format!("{}#000000", anchor.split('#').next().unwrap());
-        let err = get_symbol_body(&ctx, "Assets/Player.cs", &[stale], false).unwrap_err();
-        assert!(err.contains("stale") && err.contains(&anchor), "{err}");
+        let out = get_symbol_body(&ctx, "Assets/Player.cs", &[stale], false).unwrap();
+        assert!(
+            out.contains("[WARN:ANCHOR_STALE") && out.contains(&format!("current=\"{anchor}\"")),
+            "{out}"
+        );
+        assert!(out.contains("public void Move(Vector2 dir)"), "{out}");
+
+        // 型名はコンストラクタより型を優先する
+        let (_d2, ctx2) = ctx_with(&[(
+            "Assets/C.cs",
+            "class C {\n    public C() { }\n    static C() { }\n}\n",
+        )]);
+        let out = get_symbol_body(&ctx2, "Assets/C.cs", &["C".into()], false).unwrap();
+        assert!(out.contains("--- T:C#"), "{out}");
 
         // 一部だけ解決できれば、本文と警告を両方返す
         let mixed = get_symbol_body(
@@ -615,6 +745,87 @@ namespace Game
         assert!(
             out.contains("        private class Inner { public void Run() { } }"),
             "{out}"
+        );
+    }
+
+    #[test]
+    fn body_of_a_one_line_member_excludes_preceding_code() {
+        let src = "\u{feff}namespace N { public class Bom { public void A() {} int X { get; } int Y { get; } } }\n";
+        let (_d, ctx) = ctx_with(&[("Assets/Bom.cs", src)]);
+        let out = get_symbol_body(&ctx, "Assets/Bom.cs", &["A".into(), "Y".into()], false).unwrap();
+        assert!(out.contains("---\npublic void A() {}\n"), "{out}");
+        assert!(out.contains("---\nint Y { get; }\n"), "{out}");
+        assert!(!out.contains('\u{feff}'));
+        assert!(!out.contains("namespace N {"), "{out}");
+    }
+
+    #[test]
+    fn editor_only_code_is_kept_without_csproj_and_labels_are_not_repeated() {
+        let src = "#if UNITY_EDITOR\nclass EdOnly {\n    void Draw() { }\n#if ODIN\n    void Odin() { }\n#else\n    void Plain() { }\n#endif\n}\n#endif\n";
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("Assets")).unwrap();
+        fs::create_dir_all(d.path().join("ProjectSettings")).unwrap();
+        fs::write(
+            d.path().join("ProjectSettings/ProjectVersion.txt"),
+            "m_EditorVersion: 2022.3.10f1\n",
+        )
+        .unwrap();
+        fs::write(d.path().join("Assets/EdOnly.cs"), src).unwrap();
+        let guard = PathGuard::new(d.path(), &[PathBuf::from("Assets")], false).unwrap();
+        let workspace = Workspace::load(guard.root(), None);
+        let ctx = Context { guard, workspace };
+        let out = get_outline(&ctx, "Assets/EdOnly.cs", &opts()).unwrap();
+        assert!(out.contains("class EdOnly [#if UNITY_EDITOR]"), "{out}");
+        assert!(out.contains("void Draw()\n"), "{out}");
+        assert!(
+            out.contains("void Plain() [#if UNITY_EDITOR && !ODIN]"),
+            "{out}"
+        );
+        assert!(!out.contains("Odin()"), "{out}");
+    }
+
+    #[test]
+    fn encodings_are_reported() {
+        let mut sjis = b"class S { // ".to_vec();
+        sjis.extend_from_slice(&[0x93, 0xfa, 0x96, 0x7b]); // 「日本」(Shift_JIS)
+        sjis.extend_from_slice(b"\n void F() { } }\n");
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("class U { }".encode_utf16().flat_map(|u| u.to_le_bytes()))
+            .collect();
+        let (d, ctx) = ctx_with(&[]);
+        fs::create_dir_all(d.path().join("Assets")).unwrap();
+        fs::write(d.path().join("Assets/S.cs"), &sjis).unwrap();
+        fs::write(d.path().join("Assets/U.cs"), &utf16).unwrap();
+        let out = get_outline(&ctx, "Assets", &opts()).unwrap();
+        assert!(
+            out.contains("[WARN:ENCODING path=\"Assets/S.cs\" encoding=non-utf-8"),
+            "{out}"
+        );
+        assert!(
+            out.contains("[WARN:ENCODING path=\"Assets/U.cs\" encoding=utf-16"),
+            "{out}"
+        );
+        assert!(out.contains("M:S.F()#"), "{out}");
+    }
+
+    #[test]
+    fn folder_mode_summarizes_notes_and_skips_tilde_folders() {
+        let (_d, ctx) = ctx_with(&[
+            ("Assets/A.cs", "#if NOPE\nclass X {}\n#endif\nclass A {}\n"),
+            ("Assets/B.cs", "#if NOPE\nclass Y {}\n#endif\nclass B {}\n"),
+            ("Assets/Samples~/S.cs", "class S {}"),
+        ]);
+        let out = get_outline(&ctx, "Assets", &opts()).unwrap();
+        assert!(
+            out.contains("[NOTE:PREPROCESSOR inactive_branches=2 files=2]"),
+            "{out}"
+        );
+        assert!(!out.contains("Samples~"), "{out}");
+        let limited = get_outline(&ctx, "Assets", &OutlineOptions { limit: 1, ..opts() }).unwrap();
+        assert!(
+            limited.contains("[NOTE:FILES_NOT_READ count=1"),
+            "{limited}"
         );
     }
 }

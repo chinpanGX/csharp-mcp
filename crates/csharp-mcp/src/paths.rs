@@ -71,9 +71,17 @@ impl PathGuard {
 
     /// 読み取り用に解決する。ルート配下ならよい。
     pub fn resolve_read(&self, input: &str) -> Result<PathBuf, PathError> {
-        let abs = normalize(&self.root.join(input));
+        let mut abs = normalize(&self.root.join(input));
         if !is_within(&abs, &self.root) {
-            return Err(PathError::OutsideRoot(input.to_string()));
+            // 絶対パスがシンボリックリンク経由でルートを指していることがある
+            // （macOS の /tmp → /private/tmp、Windows の subst ドライブやジャンクションなど）。
+            // その場合は実体パスで判定し、以降は実体パスを使う。
+            match real_path(&abs) {
+                Some(real) if Path::new(input).is_absolute() && is_within(&real, &self.root) => {
+                    abs = real
+                }
+                _ => return Err(PathError::OutsideRoot(input.to_string())),
+            }
         }
         let real = real_path(&abs).unwrap_or_else(|| abs.clone());
         if !is_within(&real, &self.root) {
@@ -187,6 +195,23 @@ mod tests {
         fs::write(root.join("Assets/Scripts/A.cs"), "class A {}").unwrap();
         let guard = PathGuard::new(root, &[PathBuf::from("Assets")], false).unwrap();
         (dir, guard)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn absolute_path_through_symlinked_root_is_accepted() {
+        let (d, _) = setup();
+        let outer = tempfile::tempdir().unwrap();
+        let link = outer.path().join("link");
+        std::os::unix::fs::symlink(d.path(), &link).unwrap();
+        let g = PathGuard::new(&link, &[PathBuf::from("Assets")], false).unwrap();
+        let input = link.join("Assets/Scripts/A.cs");
+        let resolved = g.resolve_read(input.to_str().unwrap()).unwrap();
+        assert_eq!(g.display(&resolved), "Assets/Scripts/A.cs");
+        assert!(g.resolve_write(input.to_str().unwrap()).is_ok());
+        // リンクの外を指す絶対パスは拒否
+        let other = outer.path().join("x.cs");
+        assert!(g.resolve_read(other.to_str().unwrap()).is_err());
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub struct Workspace {
     by_file: HashMap<String, usize>,
     /// どの csproj にも載っていないファイルに使うプロジェクト（`Assembly-CSharp` を優先）。
     default_project: Option<usize>,
+    /// csproj がないときに使うシンボル。
+    fallback: Arc<HashSet<String>>,
     /// 起動時の注意（最初の応答の見出し行に出す）。
     pub warnings: Vec<String>,
 }
@@ -87,11 +89,18 @@ impl Workspace {
         }
 
         if ws.projects.is_empty() {
-            ws.warnings.push(if is_unity {
-                "no .csproj found; open Unity and use Preferences > External Tools > Regenerate project files. Preprocessor symbols are unknown, so #if branches are treated as inactive".to_string()
+            if is_unity {
+                let version = read_editor_version(root);
+                let defines = editor_defines(version.as_deref());
+                ws.warnings.push(format!(
+                    "no .csproj found; assuming UNITY_EDITOR and version symbols for Unity {}. For exact symbols, open Unity and use Preferences > External Tools > Regenerate project files",
+                    version.as_deref().unwrap_or("(unknown version)")
+                ));
+                ws.fallback = Arc::new(defines);
             } else {
-                "no .csproj found; preprocessor symbols are unknown".to_string()
-            });
+                ws.warnings
+                    .push("no .csproj found; preprocessor symbols are unknown".to_string());
+            }
         }
 
         for (i, p) in ws.projects.iter().enumerate() {
@@ -117,8 +126,52 @@ impl Workspace {
             .get(&file_key(file))
             .or(self.default_project.as_ref())
             .map(|&i| self.projects[i].defines.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(|| self.fallback.clone())
     }
+}
+
+/// `ProjectSettings/ProjectVersion.txt` の `m_EditorVersion`（例: `2022.3.10f1`）。
+fn read_editor_version(root: &Path) -> Option<String> {
+    let text =
+        std::fs::read_to_string(root.join("ProjectSettings").join("ProjectVersion.txt")).ok()?;
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("m_EditorVersion:"))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// csproj がない Unity プロジェクト向けの推定シンボル。
+/// エディター上の解析なので `UNITY_EDITOR` を立て、バージョンの `UNITY_X_Y_OR_NEWER` 群を作る。
+fn editor_defines(version: Option<&str>) -> HashSet<String> {
+    let mut d: HashSet<String> = ["UNITY_EDITOR", "DEBUG", "TRACE"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut parts = version.unwrap_or("").split('.');
+    let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let minor: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    if major == 0 {
+        return d;
+    }
+    for m in 3..=6 {
+        d.insert(format!("UNITY_5_{m}_OR_NEWER"));
+    }
+    // 年号のバージョン（2017〜2023）は各年 1〜4 まで。Unity 6 以降は 6000 以上。
+    for year in 2017..=2023u32.min(major) {
+        let last = if year == major { minor } else { 4 };
+        for m in 1..=last {
+            d.insert(format!("UNITY_{year}_{m}_OR_NEWER"));
+        }
+        d.insert(format!("UNITY_{year}_1_OR_NEWER"));
+    }
+    if major >= 6000 {
+        for m in 0..=minor {
+            d.insert(format!("UNITY_{major}_{m}_OR_NEWER"));
+        }
+    }
+    d.insert(format!("UNITY_{major}"));
+    d.insert(format!("UNITY_{major}_{minor}"));
+    d
 }
 
 /// 大文字小文字を区別しない OS ではキーを小文字にそろえる。
@@ -286,11 +339,38 @@ mod tests {
     }
 
     #[test]
-    fn warns_when_no_csproj() {
+    fn falls_back_to_editor_symbols_without_csproj() {
         let d = unity_root();
         let ws = Workspace::load(d.path(), None);
         assert!(ws.projects.is_empty());
         assert_eq!(ws.warnings.len(), 1);
-        assert!(ws.defines_for(&d.path().join("Assets/A.cs")).is_empty());
+        assert!(ws.warnings[0].contains("6000.0.0f1"), "{:?}", ws.warnings);
+        let defs = ws.defines_for(&d.path().join("Assets/A.cs"));
+        for s in [
+            "UNITY_EDITOR",
+            "UNITY_2021_3_OR_NEWER",
+            "UNITY_2023_2_OR_NEWER",
+            "UNITY_6000_0_OR_NEWER",
+        ] {
+            assert!(defs.contains(s), "{s}");
+        }
+        assert!(!defs.contains("UNITY_6000_1_OR_NEWER"));
+    }
+
+    #[test]
+    fn editor_defines_for_year_versions() {
+        let d = editor_defines(Some("2022.3.10f1"));
+        assert!(d.contains("UNITY_2022_3_OR_NEWER"));
+        assert!(d.contains("UNITY_2019_4_OR_NEWER"));
+        assert!(!d.contains("UNITY_2023_1_OR_NEWER"));
+        assert!(d.contains("UNITY_2022_3"));
+        assert_eq!(editor_defines(None).len(), 3);
+    }
+
+    #[test]
+    fn non_unity_without_csproj_has_no_symbols() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::load(d.path(), None);
+        assert!(ws.defines_for(&d.path().join("A.cs")).is_empty());
     }
 }

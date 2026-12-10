@@ -127,9 +127,19 @@ pub fn short_hash(bytes: &[u8], len: usize) -> String {
 }
 
 /// 宣言テキストのハッシュ。改行を LF に統一し、前後の空白を除いてから計算する。
+/// バイト列のまま扱うので、UTF-8 でないファイルでも変更はハッシュに反映される。
 pub fn declaration_hash(text: &[u8]) -> String {
-    let text = String::from_utf8_lossy(text).replace("\r\n", "\n");
-    short_hash(text.trim().as_bytes(), 6)
+    let mut normalized = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == b'\r' && text.get(i + 1) == Some(&b'\n') {
+            i += 1;
+            continue;
+        }
+        normalized.push(text[i]);
+        i += 1;
+    }
+    short_hash(normalized.trim_ascii(), 6)
 }
 
 /// ファイル全体のハッシュ（8 桁）。
@@ -532,7 +542,7 @@ impl Extractor<'_> {
             end_line: node.end_position().row + 1,
             byte_range: node.byte_range(),
             hash: declaration_hash(&self.src[node.byte_range()]),
-            condition: self.masked.condition_at(start_line).map(str::to_string),
+            condition: self.masked.condition_at(start_line),
             visibility,
             depth,
             parent,

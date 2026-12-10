@@ -70,7 +70,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
             "--allow-write" => opts
                 .allow_write
                 .push(PathBuf::from(value("--allow-write")?)),
-            "--read-only" => opts.read_only = true,
+            "--read-only" if inline.is_none() => opts.read_only = true,
             other => return Err(format!("unknown argument: {other}\n\n{USAGE}")),
         }
     }
@@ -119,6 +119,7 @@ mod tests {
     fn errors_and_flags() {
         assert!(parse(args(&["--root"])).is_err());
         assert!(parse(args(&["--bogus"])).is_err());
+        assert!(parse(args(&["--read-only=false"])).is_err());
         assert_eq!(parse(args(&["--help"])).unwrap(), Command::Help);
         assert_eq!(parse(args(&["-V"])).unwrap(), Command::Version);
     }
