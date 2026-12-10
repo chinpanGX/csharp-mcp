@@ -1,0 +1,1 @@
+{ "name": "Probe.Editor", "rootNamespace": "Probe.Editor", "references": ["Probe.Core", "Probe.Gameplay"], "includePlatforms": ["Editor"] }
