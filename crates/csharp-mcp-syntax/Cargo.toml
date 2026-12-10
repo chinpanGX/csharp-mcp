@@ -1,0 +1,12 @@
+[package]
+name = "csharp-mcp-syntax"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Syntax layer (layer 1) of csharp-mcp: preprocessor handling and tree-sitter parsing"
+
+[dependencies]
+tree-sitter.workspace = true
+tree-sitter-c-sharp.workspace = true

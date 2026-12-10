@@ -1,0 +1,11 @@
+[package]
+name = "csharp-mcp"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fast, token-efficient MCP server for C# code search in Unity projects"
+
+[dependencies]
+csharp-mcp-syntax.workspace = true
