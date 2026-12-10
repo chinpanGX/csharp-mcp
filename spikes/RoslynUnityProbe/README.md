@@ -19,12 +19,18 @@ Unity が生成した `.csproj` を MSBuild を通さずに XML から読み、R
    Unity プロジェクトのルートに `Assembly-CSharp.csproj` などができていれば OK です。
    一度 Unity でコンパイルが通っている状態（`Library/ScriptAssemblies` がある状態）にしておいてください。
 
+   リポジトリ内の `tests/fixtures/UnityProbeProject` なら、手順 3 で取得したリポジトリのルートから
+   バッチモードで生成できます（Unity の External Tools で外部エディターを設定しておくこと）。
+
+   ```powershell
+   Start-Process "C:\Program Files\Unity\Hub\Editor\6000.6.10f1\Editor\Unity.exe" -Wait -ArgumentList '-batchmode','-quit','-projectPath','tests\fixtures\UnityProbeProject','-executeMethod','Probe.Editor.ProjectFiles.Sync','-logFile','tests\fixtures\UnityProbeProject\Logs\sync.log'
+   ```
+
 3. **このリポジトリを取得して実行する。**
 
    ```powershell
    git clone https://github.com/chinpanGX/csharp-mcp.git
    cd csharp-mcp
-   git checkout phase0/scaffold
    cd spikes/RoslynUnityProbe
    dotnet run -c Release -- "C:\path\to\YourUnityProject" --repeat 2
    ```
