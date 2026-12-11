@@ -51,12 +51,15 @@ fn start_worker(opts: &cli::Options, root: &std::path::Path) -> Option<worker::W
         }
     });
     let init = client.clone();
-    let params = serde_json::json!({ "root": root, "clientVersion": env!("CARGO_PKG_VERSION") });
+    let params = serde_json::json!({ "root": root.to_string_lossy(), "clientVersion": env!("CARGO_PKG_VERSION") });
     tokio::spawn(async move {
         let timeout = std::time::Duration::from_secs(30);
         match init.request("initialize", params, timeout).await {
             Ok(v) => eprintln!("csharp-mcp: worker initialized: {v}"),
-            Err(e) => eprintln!("csharp-mcp: worker initialize failed: {e:?}"),
+            Err(e) => {
+                eprintln!("csharp-mcp: worker initialize failed: {e:?}");
+                init.fail(format!("initialize failed: {e:?}"));
+            }
         }
     });
     Some(client)
@@ -126,9 +129,7 @@ async fn main() -> ExitCode {
         }
     };
     if let Some(w) = &worker {
-        w.notify("exit", serde_json::Value::Null);
-        // 書き込みタスクが送り終えるのを少しだけ待つ（ワーカーは標準入力が閉じても終了する）。
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        w.shutdown(std::time::Duration::from_secs(2)).await;
     }
     // 裏のキャッシュ作成が終わるのを待たずに終了する（ランタイムの破棄は blocking タスクを待つため）。
     std::process::exit(code)
