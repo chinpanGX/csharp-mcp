@@ -13,7 +13,7 @@ public class CrossAssemblyReferenceTests : IDisposable
     const string Widget = """
         namespace Game.Core
         {
-            public class Widget
+            public class Widget : Game.Base.IDraw
             {
                 public Game.Base.Marker marker;
                 public Ext.Dep dep;
@@ -55,7 +55,7 @@ public class CrossAssemblyReferenceTests : IDisposable
             public override void Bake(int value) {}
         }
 
-        public class HudView : Ext.View
+        public class HudView : Game.Core.CoreView
         {
             public override void Show() {}
         }
@@ -66,11 +66,11 @@ public class CrossAssemblyReferenceTests : IDisposable
         }
         """;
 
-    // Game.Core と同じ名前の型とメソッドを持つ、無関係なプロジェクト
+    // Game.Core と同じ名前の型とメソッドを持ち、同じインターフェースを実装する、別のプロジェクト
     const string Other = """
         namespace Game.Core
         {
-            public class Widget
+            public class Widget : Game.Base.IDraw
             {
                 public virtual void Draw() {}
                 public void RunOther() { Draw(); }
@@ -88,13 +88,13 @@ public class CrossAssemblyReferenceTests : IDisposable
 
     public CrossAssemblyReferenceTests()
     {
-        _p.Write("Assets/Base/Marker.cs", "namespace Game.Base { public class Marker {} }");
+        _p.Write("Assets/Base/Marker.cs", "namespace Game.Base { public class Marker {} public interface IDraw { void Draw(); } }");
         _p.Write(WidgetPath, Widget);
         _p.Write(HudPath, Hud);
         _p.Write(OtherPath, Other);
         _p.Csproj("Game.Base", ["Assets/Base/Marker.cs"]);
         _p.Csproj("Game.Core", [WidgetPath], projectReferences: ["Game.Base"], extraHintPaths: [s_extDll.Value, s_depDll.Value]);
-        _p.Csproj("Game.Other", [OtherPath]);
+        _p.Csproj("Game.Other", [OtherPath], projectReferences: ["Game.Base"]);
         _p.Csproj("Assembly-CSharp", [HudPath], projectReferences: ["Game.Core"], extraHintPaths: [s_extDll.Value]);
         _host.Load(_p.Root);
     }
@@ -117,7 +117,7 @@ public class CrossAssemblyReferenceTests : IDisposable
     [Fact]
     public async Task OverrideIncludesCallsToTheBaseMethod()
     {
-        // 別の派生クラス（Panel）への呼び出しと、同じ名前の無関係な型への呼び出しは含めない。
+        // 別の派生クラス（Panel）への呼び出しと、別のプロジェクトにある同じ名前の型への呼び出しは含めない。
         Assert.Equal(Call(WidgetPath, "{ Draw(); }", "Draw"), await Calls(HudPath, "Draw"));
     }
 

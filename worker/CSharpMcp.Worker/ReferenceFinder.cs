@@ -198,7 +198,8 @@ internal static class ReferenceFinder
         {
             return s; // ローカル変数など。プロジェクトをまたがない
         }
-        // ソースの型は、名前が同じ別プロジェクトの型と区別する
+        // ソースの型は、名前が同じ別プロジェクトの型と区別する。DLL の型はアセンブリ名が参照のしかたで変わる
+        // （object は mscorlib にも netstandard にもある）ので、名前だけで比べる
         return (s.Locations.Any(l => l.IsInSource) ? s.ContainingAssembly?.Name : null, id);
     }
 
