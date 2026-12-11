@@ -2,8 +2,13 @@
 //!
 //! 検索のたびにルート以下を歩き、更新日時とサイズが変わったファイルだけを解析し直す。
 //! ファイル監視をしないので、Unity やエディターで直した内容も次の検索から反映される。
+//!
+//! 走査の範囲はルート以下（Library などの生成物を除く）と `Library/PackageCache`。
+//! キャッシュは全ファイル分を持つ（仕様 3.1 の LRU 上限は設けない）。検索のたびに全ファイルを
+//! 解析し直さないためで、メモリはソースの約 2 倍が目安。
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,8 +18,8 @@ use csharp_mcp_syntax::symbols::{FileSymbols, Symbol, SymbolKind};
 use globset::{GlobBuilder, GlobMatcher};
 use regex::{Regex, RegexBuilder};
 
-use crate::format::{Response, escape, message, row};
-use crate::tools::{Context, collect_files, declaration_text};
+use crate::format::{Response, escape, header, row};
+use crate::tools::{Context, FileEntry, collect_files, declaration_text};
 
 /// 検索で返せる件数の上限。
 pub const MAX_LIMIT: usize = 200;
@@ -22,6 +27,10 @@ pub const MAX_LIMIT: usize = 200;
 pub const MAX_CONTEXT: usize = 5;
 /// `search_pattern` で 1 行に表示する最大文字数。
 const MAX_LINE_CHARS: usize = 300;
+/// search_pattern で読むファイルの最大サイズ。
+pub const MAX_FILE_BYTES: u64 = if cfg!(test) { 4096 } else { 16 << 20 };
+/// ルート直下からは除外されるが、検索には含めるパッケージのキャッシュ。
+const PACKAGE_CACHE: &str = "Library/PackageCache";
 
 /// 1 ファイル分のキャッシュ。更新日時とサイズが変わったら作り直す。
 pub struct CachedFile {
@@ -35,16 +44,31 @@ pub struct CachedFile {
 #[derive(Default)]
 pub struct FileCache {
     entries: Mutex<HashMap<PathBuf, Arc<CachedFile>>>,
-    /// 起動時のキャッシュ作成中は保持される。検索はこれを待ってから始める（同じファイルを二重に解析しないため）。
+    /// 起動時のキャッシュ作成中は保持される。search_symbols はこれを待ってから始める（同じファイルを二重に解析しないため）。
     warming: Mutex<()>,
 }
 
 impl FileCache {
     /// キャッシュから取り出す。なければ、または古ければ解析し直す。
+    #[cfg(test)]
     pub fn get(&self, ctx: &Context, path: &Path) -> Result<Arc<CachedFile>, String> {
         let meta = std::fs::metadata(path)
             .map_err(|e| format!("cannot read {}: {e}", ctx.guard.display(path)))?;
-        let (modified, len) = (meta.modified().ok(), meta.len());
+        self.get_with(ctx, path, meta.modified().ok(), meta.len())
+    }
+
+    /// 走査で得たサイズと更新日時を使う（ファイルを開かずに鮮度を判定できる）。
+    fn get_entry(&self, ctx: &Context, e: &FileEntry) -> Result<Arc<CachedFile>, String> {
+        self.get_with(ctx, &e.path, e.modified, e.len)
+    }
+
+    fn get_with(
+        &self,
+        ctx: &Context,
+        path: &Path,
+        modified: Option<SystemTime>,
+        len: u64,
+    ) -> Result<Arc<CachedFile>, String> {
         if let Some(c) = self.lock().get(path)
             && c.modified == modified
             && c.len == len
@@ -75,8 +99,8 @@ impl FileCache {
     }
 
     /// 今あるファイル以外の項目を捨てる。
-    fn retain(&self, files: &[PathBuf]) {
-        let keep: HashSet<&PathBuf> = files.iter().collect();
+    fn retain(&self, files: &[FileEntry]) {
+        let keep: HashSet<&PathBuf> = files.iter().map(|e| &e.path).collect();
         self.lock().retain(|p, _| keep.contains(p));
     }
 
@@ -86,22 +110,26 @@ impl FileCache {
     }
 }
 
-/// ルート以下の .cs ファイルを返す（名前順）。
-fn all_cs_files(ctx: &Context) -> Vec<PathBuf> {
+/// 検索対象のファイル（名前順）。ルート以下と `Library/PackageCache` 以下。
+fn walk(ctx: &Context, accept: &dyn Fn(&str) -> bool) -> Vec<FileEntry> {
     let mut files = Vec::new();
-    collect_files(
-        ctx.guard.root(),
-        &|n| n.to_ascii_lowercase().ends_with(".cs"),
-        &mut files,
-    );
+    collect_files(ctx.guard.root(), accept, &mut files);
+    let cache = ctx.guard.root().join(PACKAGE_CACHE);
+    if cache.is_dir() {
+        collect_files(&cache, accept, &mut files);
+    }
     files
+}
+
+fn is_cs(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".cs")
 }
 
 /// 起動直後に全 .cs をキャッシュに載せ、最初の検索を速くする。解析したファイル数を返す。
 pub fn warm_up(ctx: &Context) -> usize {
     let _warming = ctx.cache.warming.lock().unwrap_or_else(|e| e.into_inner());
-    let files = all_cs_files(ctx);
-    par_map(&files, |f| ctx.cache.get(ctx, f).is_ok())
+    let files = walk(ctx, &is_cs);
+    par_map(&files, |f| ctx.cache.get_entry(ctx, f).is_ok())
         .into_iter()
         .filter(|ok| *ok)
         .count()
@@ -139,9 +167,28 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
     results.into_iter().map(|(_, r)| r).collect()
 }
 
+/// 利用者が書きそうな形の glob を、ルートからの相対パス（`/` 区切り）向けにそろえる。
+/// - `\` は `/` に、ルート配下の絶対パスは相対パスにする
+/// - ワイルドカードのないフォルダ名は、その中のすべて（`dir/**`）にする
+fn normalize_glob(ctx: &Context, raw: &str) -> String {
+    let mut g = raw.trim().replace('\\', "/");
+    if Path::new(raw.trim()).is_absolute()
+        && let Ok(p) = ctx.guard.resolve_read(raw.trim())
+    {
+        g = ctx.guard.display(&p);
+    }
+    let g = g.trim_start_matches("./").trim_end_matches('/').to_string();
+    let wild = g.contains(['*', '?', '[', '{']);
+    if !wild && !g.is_empty() && ctx.guard.root().join(&g).is_dir() {
+        format!("{g}/**")
+    } else {
+        g
+    }
+}
+
 /// ルートからの相対パス（`/` 区切り）に対する glob。macOS と Windows では大文字小文字を区別しない。
 fn compile_glob(glob: &str) -> Result<GlobMatcher, String> {
-    GlobBuilder::new(glob.trim().trim_start_matches("./"))
+    GlobBuilder::new(glob)
         .literal_separator(true)
         .case_insensitive(cfg!(any(windows, target_os = "macos")))
         .build()
@@ -149,9 +196,56 @@ fn compile_glob(glob: &str) -> Result<GlobMatcher, String> {
         .map_err(|e| format!("invalid path_glob: {e}"))
 }
 
-/// 並べ替えのキー: `Assets/` を先に、次にパス（大文字小文字を区別しない）。
-fn path_key(display: &str) -> (bool, String) {
-    (!display.starts_with("Assets/"), display.to_lowercase())
+/// glob で絞り込む。何も残らなければ、その旨の NOTE を足す。
+fn filter_by_glob(
+    ctx: &Context,
+    files: &mut Vec<FileEntry>,
+    raw: Option<&str>,
+    default: Option<&str>,
+    res: &mut Response,
+) -> Result<(), String> {
+    let Some(glob) = raw.or(default) else {
+        return Ok(());
+    };
+    let m = compile_glob(&normalize_glob(ctx, glob))?;
+    let before = files.len();
+    files.retain(|f| m.is_match(ctx.guard.display(&f.path)));
+    if let Some(r) = raw
+        && files.is_empty()
+        && before > 0
+    {
+        res.header(header(
+            "NOTE",
+            "NO_FILES_MATCHED",
+            &[("path_glob", r.to_string())],
+        ));
+    }
+    Ok(())
+}
+
+/// 並べ替えのキー: `Assets/` → `Packages/` → `Library/PackageCache/` → その他、次にパス（大文字小文字を区別しない）。
+fn path_key(display: &str) -> (u8, String) {
+    let rank = if display.starts_with("Assets/") {
+        0
+    } else if display.starts_with("Packages/") {
+        1
+    } else if display.starts_with("Library/PackageCache/") {
+        2
+    } else {
+        3
+    };
+    (rank, display.to_lowercase())
+}
+
+fn no_matches(res: &mut Response) {
+    res.header(header(
+        "NOTE",
+        "NO_MATCHES",
+        &[(
+            "note",
+            "nothing matched; try a shorter query or another path_glob".to_string(),
+        )],
+    ));
 }
 
 // ---------------------------------------------------------------- search_symbols
@@ -200,7 +294,22 @@ pub struct SymbolQuery {
     pub limit: usize,
 }
 
-/// 名前の照合。点を含む問い合わせは完全修飾名（引数を除く）と比べる。
+/// `<...>` を取り除く（`Game.Pool<T>.Return` → `Game.Pool.Return`）。
+fn strip_generics(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// 名前の照合。点を含む問い合わせは完全修飾名（引数と型引数を除く）と比べる。
 enum Matcher {
     Wildcard(Regex),
     Text(String),
@@ -208,7 +317,10 @@ enum Matcher {
 
 impl Matcher {
     fn new(query: &str) -> Result<Self, String> {
+        // `Player.Move(int)` のようなアンカー風の指定は、引数を除いて照合する。
         let q = query.trim();
+        let q = strip_generics(q.split('(').next().unwrap_or(q));
+        let q = q.trim();
         if q.is_empty() {
             return Err("query must not be empty".to_string());
         }
@@ -231,8 +343,10 @@ impl Matcher {
 
     /// 3 = 完全一致、2 = 前方一致、1 = 部分一致。一致しなければ None。
     fn score(&self, s: &Symbol, qualified: bool) -> Option<u8> {
-        let target = if qualified {
-            s.fq_name.split('(').next().unwrap_or(&s.fq_name)
+        let owned;
+        let target: &str = if qualified {
+            owned = strip_generics(s.fq_name.split('(').next().unwrap_or(&s.fq_name));
+            &owned
         } else {
             &s.name
         };
@@ -266,51 +380,55 @@ impl Matcher {
 pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> {
     let matcher = Matcher::new(&q.query)?;
     let qualified = q.query.contains('.');
-    let glob = q.path_glob.as_deref().map(compile_glob).transpose()?;
     let limit = q.limit.clamp(1, MAX_LIMIT);
+    let mut res = Response::with_limit(limit);
 
     ctx.cache.wait_for_warm_up();
-    let mut files = all_cs_files(ctx);
+    let mut files = walk(ctx, &is_cs);
     ctx.cache.retain(&files);
-    if let Some(g) = &glob {
-        files.retain(|f| g.is_match(ctx.guard.display(f)));
-    }
+    filter_by_glob(ctx, &mut files, q.path_glob.as_deref(), None, &mut res)?;
 
-    let parsed = par_map(&files, |f| ctx.cache.get(ctx, f));
-    let mut res = Response::with_limit(limit);
-    // (スコア, パスのキー, 行, 出力行)
-    let mut hits: Vec<(u8, (bool, String), usize, String)> = Vec::new();
-    for entry in parsed {
-        let entry = match entry {
-            Ok(e) => e,
-            Err(e) => {
-                res.header(crate::format::header("WARN", "READ_FAILED", &[("note", e)]));
-                continue;
+    let parsed = par_map(&files, |f| ctx.cache.get_entry(ctx, f));
+    let entries: Vec<Arc<CachedFile>> = parsed
+        .into_iter()
+        .filter_map(|r| {
+            r.map_err(|e| res.header(header("WARN", "READ_FAILED", &[("note", e)])))
+                .ok()
+        })
+        .collect();
+    // 並べ替えは小さなキーで行い、出力行は上限内のぶんだけ作る。
+    let keys: Vec<(u8, String)> = entries.iter().map(|e| path_key(&e.display)).collect();
+    let mut hits: Vec<(u8, usize, usize)> = Vec::new(); // (スコア, ファイル, シンボル)
+    for (fi, entry) in entries.iter().enumerate() {
+        for (si, s) in entry.symbols.symbols.iter().enumerate() {
+            if q.kind.accepts(s.kind)
+                && let Some(score) = matcher.score(s, qualified)
+            {
+                hits.push((score, fi, si));
             }
-        };
-        for s in &entry.symbols.symbols {
-            if !q.kind.accepts(s.kind) {
-                continue;
-            }
-            let Some(score) = matcher.score(s, qualified) else {
-                continue;
-            };
-            let line = row(&[
-                &format!("{}:{}", entry.display, s.start_line),
-                &escape(&s.anchor()),
-                &escape(&declaration_text(s, None)),
-            ]);
-            hits.push((score, path_key(&entry.display), s.start_line, line));
         }
     }
     hits.sort_by(|a, b| {
+        let (sa, sb) = (
+            &entries[a.1].symbols.symbols[a.2],
+            &entries[b.1].symbols.symbols[b.2],
+        );
         b.0.cmp(&a.0)
-            .then_with(|| a.1.cmp(&b.1))
-            .then(a.2.cmp(&b.2))
+            .then_with(|| keys[a.1].cmp(&keys[b.1]))
+            .then(sa.start_line.cmp(&sb.start_line))
     });
-    for (.., line) in hits {
-        res.line(line);
+    if hits.is_empty() {
+        no_matches(&mut res);
     }
+    for &(_, fi, si) in hits.iter().take(limit) {
+        let (entry, s) = (&entries[fi], &entries[fi].symbols.symbols[si]);
+        res.line(row(&[
+            &format!("{}:{}", entry.display, s.start_line),
+            &escape(&s.anchor()),
+            &escape(&declaration_text(s, None)),
+        ]));
+    }
+    res.add_omitted(hits.len().saturating_sub(limit));
     Ok(res.render())
 }
 
@@ -324,13 +442,23 @@ pub struct PatternQuery {
     pub limit: usize,
 }
 
-/// 1 ファイル分の一致。
-struct FileMatches {
-    display: String,
-    /// (0 始まりの行番号, 一致した行か)
-    lines: Vec<(usize, bool)>,
-    text: Vec<String>,
-    match_count: usize,
+/// 出力する 1 行。
+struct OutLine {
+    /// 0 始まりの行番号。
+    line: usize,
+    is_match: bool,
+    /// この行が属する一致の番号（ファイル内で 0 から）。前の行は次の一致に、後ろの行は前の一致に属する。
+    owner: usize,
+    text: String,
+}
+
+enum Scan {
+    NoMatch,
+    TooLarge,
+    Found {
+        lines: Vec<OutLine>,
+        match_count: usize,
+    },
 }
 
 pub fn search_pattern(ctx: &Context, q: &PatternQuery) -> Result<String, String> {
@@ -341,100 +469,172 @@ pub fn search_pattern(ctx: &Context, q: &PatternQuery) -> Result<String, String>
         .case_insensitive(!q.case_sensitive)
         .build()
         .map_err(|e| format!("invalid pattern: {e}"))?;
-    let glob = compile_glob(q.path_glob.as_deref().unwrap_or("**/*.cs"))?;
     let limit = q.limit.clamp(1, MAX_LIMIT);
     let context = q.context_lines.min(MAX_CONTEXT);
-
-    let mut files = Vec::new();
-    collect_files(ctx.guard.root(), &|_| true, &mut files);
-    files.retain(|f| glob.is_match(ctx.guard.display(f)));
-    files.sort_by_cached_key(|f| path_key(&ctx.guard.display(f)));
-
-    ctx.cache.wait_for_warm_up();
-    let results = par_map(&files, |f| scan_file(ctx, f, &re, context));
-
     let mut res = Response::default();
-    let mut shown = 0;
-    for (file, found) in files.iter().zip(results) {
-        let Some(m) = found else { continue };
-        if shown >= limit {
-            res.add_omitted(m.match_count);
+
+    let mut files = walk(ctx, &|_| true);
+    filter_by_glob(
+        ctx,
+        &mut files,
+        q.path_glob.as_deref(),
+        Some("**/*.cs"),
+        &mut res,
+    )?;
+    files.sort_by_cached_key(|f| path_key(&ctx.guard.display(&f.path)));
+
+    let results = par_map(&files, |f| scan_file(f, &re, context, limit));
+
+    let (mut shown, mut omitted, mut skipped) = (0, 0, 0);
+    for (file, scan) in files.iter().zip(results) {
+        let (lines, match_count) = match scan {
+            Scan::NoMatch => continue,
+            Scan::TooLarge => {
+                skipped += 1;
+                continue;
+            }
+            Scan::Found { lines, match_count } => (lines, match_count),
+        };
+        let budget = limit - shown.min(limit);
+        if budget == 0 {
+            omitted += match_count;
             continue;
         }
-        // 所属シンボルの解決は、一致があったファイルだけ（.cs のみ）。
-        let symbols = if m.display.to_ascii_lowercase().ends_with(".cs") {
-            ctx.cache.get(ctx, file).ok()
+        let display = ctx.guard.display(&file.path);
+        // 所属シンボルは、一致があった .cs ファイルだけ解析する（キャッシュがあればそれを使う）。
+        let symbols = if is_cs(&display) {
+            ctx.cache.get_entry(ctx, file).ok()
         } else {
             None
         };
-        for (line_no, is_match) in &m.lines {
-            if *is_match && shown >= limit {
-                res.add_omitted(1);
-                continue;
-            }
-            if shown >= limit {
-                continue;
-            }
-            let text = message(&m.text[*line_no], MAX_LINE_CHARS);
-            if *is_match {
-                shown += 1;
+        for l in lines.iter().filter(|l| l.owner < budget) {
+            if l.is_match {
                 let owner = symbols
                     .as_ref()
-                    .and_then(|c| innermost(&c.symbols, line_no + 1))
+                    .and_then(|c| innermost(&c.symbols, l.line + 1))
                     .map_or("-".to_string(), |s| escape(&s.anchor()));
                 res.line(row(&[
-                    &format!("{}:{}", m.display, line_no + 1),
+                    &format!("{display}:{}", l.line + 1),
                     &owner,
-                    &text,
+                    &l.text,
                 ]));
             } else {
-                res.line(row(&[
-                    &format!("{}-{}", m.display, line_no + 1),
-                    "-",
-                    &text,
-                ]));
+                res.line(row(&[&format!("{display}-{}", l.line + 1), "-", &l.text]));
             }
         }
+        shown += match_count.min(budget);
+        omitted += match_count.saturating_sub(budget);
     }
+    if skipped > 0 {
+        res.header(header(
+            "NOTE",
+            "FILES_SKIPPED",
+            &[
+                ("count", skipped.to_string()),
+                ("note", format!("larger than {} bytes", MAX_FILE_BYTES)),
+            ],
+        ));
+    }
+    if shown == 0 {
+        no_matches(&mut res);
+    }
+    res.add_omitted(omitted);
     Ok(res.render())
 }
 
-/// ファイルを 1 つ調べる。一致がなければ None。バイナリと UTF-16 は飛ばす。
-fn scan_file(ctx: &Context, path: &Path, re: &Regex, context: usize) -> Option<FileMatches> {
-    let bytes = std::fs::read(path).ok()?;
-    let head = &bytes[..bytes.len().min(8192)];
-    if head.contains(&0) || head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
-        return None;
+/// ファイルを 1 つ調べる。バイナリと UTF-16 は一致なしとして扱い、大きすぎるファイルは読まない。
+/// 出力行を作るのは最初の `max_shown` 件の一致だけ（件数はすべて数える）。
+fn scan_file(entry: &FileEntry, re: &Regex, context: usize, max_shown: usize) -> Scan {
+    if entry.len > MAX_FILE_BYTES {
+        return Scan::TooLarge;
+    }
+    let Ok(mut file) = std::fs::File::open(&entry.path) else {
+        return Scan::NoMatch;
+    };
+    // 先頭だけ読んでバイナリを見分けてから、残りを読む。
+    let mut bytes = Vec::with_capacity(entry.len as usize);
+    if (&mut file).take(8192).read_to_end(&mut bytes).is_err() {
+        return Scan::NoMatch;
+    }
+    if bytes.contains(&0) || bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return Scan::NoMatch;
+    }
+    if file.take(MAX_FILE_BYTES).read_to_end(&mut bytes).is_err() {
+        return Scan::NoMatch;
     }
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let all: Vec<&str> = text.lines().collect();
-    let matched: Vec<usize> = (0..all.len()).filter(|&i| re.is_match(all[i])).collect();
-    if matched.is_empty() {
-        return None;
+    let all_matched: Vec<usize> = (0..all.len()).filter(|&i| re.is_match(all[i])).collect();
+    if all_matched.is_empty() {
+        return Scan::NoMatch;
     }
-    let mut lines: Vec<(usize, bool)> = Vec::new();
-    for &m in &matched {
-        let from = m.saturating_sub(context);
-        let to = (m + context).min(all.len() - 1);
-        for i in from..=to {
-            match lines.last_mut() {
-                Some((last, flag)) if *last == i => *flag |= i == m,
-                Some((last, _)) if *last > i => {
-                    if let Some(e) = lines.iter_mut().find(|(l, _)| *l == i) {
-                        e.1 |= i == m;
-                    }
-                }
-                _ => lines.push((i, i == m)),
+    let matched = &all_matched[..all_matched.len().min(max_shown)];
+
+    // 一致ごとに [m-c, m+c] を 1 回の走査でつなぐ。`next` はまだ出していない最初の行。
+    let mut lines = Vec::new();
+    let mut next = 0;
+    let push = |lines: &mut Vec<OutLine>, i: usize, is_match: bool, owner: usize| {
+        lines.push(OutLine {
+            line: i,
+            is_match,
+            owner,
+            text: snippet(all[i], re),
+        });
+    };
+    for (k, &m) in matched.iter().enumerate() {
+        // 前の一致の後ろの行
+        if k > 0 {
+            let prev = matched[k - 1];
+            let to = (prev + context).min(m.saturating_sub(1));
+            while next <= to && next < m {
+                push(&mut lines, next, false, k - 1);
+                next += 1;
             }
         }
+        // この一致の前の行
+        next = next.max(m.saturating_sub(context));
+        while next < m {
+            push(&mut lines, next, false, k);
+            next += 1;
+        }
+        push(&mut lines, m, true, k);
+        next = m + 1;
     }
-    Some(FileMatches {
-        display: ctx.guard.display(path),
+    let last = *matched.last().expect("matched is not empty");
+    let k = matched.len() - 1;
+    while next <= (last + context).min(all.len() - 1) {
+        push(&mut lines, next, false, k);
+        next += 1;
+    }
+    Scan::Found {
         lines,
-        text: all.iter().map(|s| s.to_string()).collect(),
-        match_count: matched.len(),
-    })
+        match_count: all_matched.len(),
+    }
+}
+
+/// 表示用の行。長い行は最初の一致を中心に切り出す。エスケープ済み。
+fn snippet(line: &str, re: &Regex) -> String {
+    let count = line.chars().count();
+    if count <= MAX_LINE_CHARS {
+        return escape(line);
+    }
+    let at = re
+        .find(line)
+        .map_or(0, |m| line[..m.start()].chars().count());
+    let start = at
+        .saturating_sub(MAX_LINE_CHARS / 2)
+        .min(count - MAX_LINE_CHARS);
+    let window: String = line.chars().skip(start).take(MAX_LINE_CHARS).collect();
+    let mut out = String::new();
+    if start > 0 {
+        out.push_str("...");
+    }
+    out.push_str(&escape(&window));
+    if start + MAX_LINE_CHARS < count {
+        out.push_str("...");
+    }
+    out
 }
 
 /// 1 始まりの行を含む最も内側のシンボル。
@@ -763,5 +963,189 @@ class Enemy
 
         assert!(search_pattern(&ctx, &pq("(")).is_err());
         assert!(search_pattern(&ctx, &pq("")).is_err());
+    }
+
+    #[test]
+    fn dotted_queries_match_generic_types_and_ignore_params() {
+        let (_d, ctx) = ctx_with(&[(
+            "Assets/Pool.cs",
+            "namespace G { class Pool<T> { void Return(T item) { } } }",
+        )]);
+        let out = search_symbols(&ctx, &sq("Pool.Return")).unwrap();
+        assert!(body(&out)[0].contains("M:G.Pool<T>.Return(T)#"), "{out}");
+        let out = search_symbols(&ctx, &sq("Pool.Return(T)")).unwrap();
+        assert_eq!(body(&out).len(), 1, "{out}");
+    }
+
+    #[test]
+    fn globs_accept_backslashes_folders_and_absolute_paths() {
+        let (_d, ctx) = ctx_with(&[
+            ("Assets/Sub/Deep/A.cs", "class Alpha { }"),
+            ("Assets/B.cs", "class AlphaB { }"),
+        ]);
+        let abs = ctx.guard.root().join("Assets").join("Sub");
+        for glob in [
+            "Assets\\Sub\\**",
+            "Assets/Sub",
+            "Assets/Sub/",
+            abs.to_str().unwrap(),
+        ] {
+            let out = search_symbols(
+                &ctx,
+                &SymbolQuery {
+                    path_glob: Some(glob.into()),
+                    ..sq("Alpha")
+                },
+            )
+            .unwrap();
+            let lines = body(&out);
+            assert_eq!(lines.len(), 1, "{glob}: {out}");
+            assert!(
+                lines[0].starts_with("Assets/Sub/Deep/A.cs:1 | T:Alpha#"),
+                "{glob}: {out}"
+            );
+        }
+        let out = search_symbols(
+            &ctx,
+            &SymbolQuery {
+                path_glob: Some("Nope/**".into()),
+                ..sq("Alpha")
+            },
+        )
+        .unwrap();
+        assert!(
+            out.contains("[NOTE:NO_FILES_MATCHED path_glob=\"Nope/**\"]"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn empty_results_say_so() {
+        let (_d, ctx) = ctx_with(&[("Assets/A.cs", "class A { }")]);
+        assert!(
+            search_symbols(&ctx, &sq("zzz"))
+                .unwrap()
+                .contains("[NOTE:NO_MATCHES")
+        );
+        assert!(
+            search_pattern(&ctx, &pq("zzz"))
+                .unwrap()
+                .contains("[NOTE:NO_MATCHES")
+        );
+    }
+
+    #[test]
+    fn package_cache_is_searched_after_assets_and_packages() {
+        let (_d, ctx) = ctx_with(&[
+            (
+                "Library/PackageCache/com.unity.x@1.0.0/Runtime/Thing.cs",
+                "class Thing { }",
+            ),
+            ("Library/Other/Thing.cs", "class Thing { }"),
+            ("Packages/com.local/Thing.cs", "class Thing { }"),
+            ("Assets/Thing.cs", "class Thing { }"),
+        ]);
+        let out = search_symbols(&ctx, &sq("Thing")).unwrap();
+        let paths: Vec<&str> = body(&out)
+            .iter()
+            .map(|l| l.split(':').next().unwrap())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "Assets/Thing.cs",
+                "Packages/com.local/Thing.cs",
+                "Library/PackageCache/com.unity.x@1.0.0/Runtime/Thing.cs"
+            ],
+            "{out}"
+        );
+        let out = search_pattern(&ctx, &pq("class Thing")).unwrap();
+        assert_eq!(body(&out).len(), 3, "{out}");
+    }
+
+    #[test]
+    fn overlapping_context_is_merged_in_order() {
+        let src: String = (1..=12)
+            .map(|i| {
+                if i % 3 == 0 {
+                    format!("hit {i}\n")
+                } else {
+                    format!("x {i}\n")
+                }
+            })
+            .collect();
+        let (_d, ctx) = ctx_with(&[("Assets/A.cs", &src)]);
+        let out = search_pattern(
+            &ctx,
+            &PatternQuery {
+                context_lines: 2,
+                ..pq("hit")
+            },
+        )
+        .unwrap();
+        let marks: Vec<String> = body(&out)
+            .iter()
+            .map(|l| l.split(" | ").next().unwrap().replace("Assets/A.cs", ""))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                "-1", "-2", ":3", "-4", "-5", ":6", "-7", "-8", ":9", "-10", "-11", ":12"
+            ],
+            "{out}"
+        );
+
+        // 上限に達しても、最後に出した一致の後ろの前後行は出す
+        let out = search_pattern(
+            &ctx,
+            &PatternQuery {
+                context_lines: 1,
+                limit: 1,
+                ..pq("hit")
+            },
+        )
+        .unwrap();
+        let marks: Vec<String> = body(&out)
+            .iter()
+            .map(|l| l.split(" | ").next().unwrap().replace("Assets/A.cs", ""))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                "-2",
+                ":3",
+                "-4",
+                "... (+3 more items omitted; refine filter or raise limit)"
+            ],
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn large_and_binary_files_are_skipped() {
+        let big = "// hit\n".repeat(MAX_FILE_BYTES as usize / 7 + 10);
+        let (d, ctx) = ctx_with(&[("Assets/Big.cs", &big), ("Assets/Small.cs", "// hit\n")]);
+        let mut bin = b"hit".to_vec();
+        bin.extend_from_slice(&[0, 1, 2]);
+        fs::write(d.path().join("Assets/Tex.png"), &bin).unwrap();
+        let out = search_pattern(
+            &ctx,
+            &PatternQuery {
+                path_glob: Some("**".into()),
+                ..pq("hit")
+            },
+        )
+        .unwrap();
+        assert_eq!(body(&out), ["Assets/Small.cs:1 | - | // hit"], "{out}");
+        assert!(out.contains("[NOTE:FILES_SKIPPED count=1"), "{out}");
+    }
+
+    #[test]
+    fn long_lines_show_the_match() {
+        let line = format!("{}needle{}", "a".repeat(1000), "b".repeat(1000));
+        let (_d, ctx) = ctx_with(&[("Assets/A.cs", &line)]);
+        let out = search_pattern(&ctx, &pq("needle")).unwrap();
+        assert!(body(&out)[0].contains("needle"), "{out}");
+        assert!(body(&out)[0].len() < 400, "{out}");
     }
 }

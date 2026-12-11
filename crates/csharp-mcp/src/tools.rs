@@ -309,12 +309,26 @@ fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
 }
 
 fn collect_cs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    collect_files(dir, &|name| name.to_ascii_lowercase().ends_with(".cs"), out);
+    let mut entries = Vec::new();
+    collect_files(
+        dir,
+        &|name| name.to_ascii_lowercase().ends_with(".cs"),
+        &mut entries,
+    );
+    out.extend(entries.into_iter().map(|e| e.path));
+}
+
+/// 走査で見つけたファイル。サイズと更新日時は走査のついでに取る
+/// （Windows ではディレクトリの列挙結果に含まれるので、ファイルを開かずに済む）。
+pub(crate) struct FileEntry {
+    pub path: PathBuf,
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// `dir` 以下で `accept(ファイル名)` を満たすファイルを集める（名前順）。
 /// 隠しディレクトリ、Unity の生成物、末尾が `~` のフォルダは見ない。シンボリックリンクはたどらない。
-pub(crate) fn collect_files(dir: &Path, accept: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
+pub(crate) fn collect_files(dir: &Path, accept: &dyn Fn(&str) -> bool, out: &mut Vec<FileEntry>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -334,7 +348,12 @@ pub(crate) fn collect_files(dir: &Path, accept: &dyn Fn(&str) -> bool, out: &mut
                 collect_files(&e.path(), accept, out);
             }
         } else if ft.is_file() && accept(&name) {
-            out.push(e.path());
+            let meta = e.metadata().ok();
+            out.push(FileEntry {
+                path: e.path(),
+                len: meta.as_ref().map_or(0, |m| m.len()),
+                modified: meta.and_then(|m| m.modified().ok()),
+            });
         }
     }
 }
