@@ -41,6 +41,7 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - run: dotnet build spikes/RoslynUnityProbe -c Release
+      - run: dotnet test worker/CSharpMcp.Worker.Tests -c Release
 
   hooks:
     name: Hooks (${{ matrix.os }})

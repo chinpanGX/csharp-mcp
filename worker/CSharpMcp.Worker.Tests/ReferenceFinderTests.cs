@@ -1,0 +1,205 @@
+namespace CSharpMcp.Worker.Tests;
+
+public class ReferenceFinderTests : IDisposable
+{
+    readonly FakeUnityProject _p = Sample.Create();
+    readonly WorkspaceHost _host = new();
+
+    public ReferenceFinderTests()
+    {
+        _host.Load(_p.Root);
+    }
+
+    public void Dispose() => _p.Dispose();
+
+    Task<FindReferencesResult> Find(string path, string needle, int occurrence = 1, string kind = "all")
+    {
+        var (line, column) = _p.Locate(path, needle, occurrence);
+        return _host.FindReferencesAsync(path, line, column, kind, CancellationToken.None);
+    }
+
+    static string Show(FindReferencesResult r) =>
+        string.Join("\n", r.References.Select(x => $"{x.Kind} {x.Path}:{x.Line}:{x.Column}"));
+
+    [Fact]
+    public async Task FindsDefinitionAndCallsAcrossProjects()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2);
+
+        var (defLine, defColumn) = _p.Locate(Sample.HealthPath, "TakeDamage", 2);
+        var (callLine, callColumn) = _p.Locate(Sample.PlayerPath, "TakeDamage");
+        Assert.Equal("TakeDamage", r.Symbol.Name);
+        Assert.Equal("Method", r.Symbol.Kind);
+        Assert.Contains(r.References, x => x is { Kind: "def", Path: Sample.HealthPath } && x.Line == defLine && x.Column == defColumn);
+        Assert.Contains(r.References, x => x is { Kind: "call", Path: Sample.PlayerPath } && x.Line == callLine && x.Column == callColumn);
+    }
+
+    [Fact]
+    public async Task ClassifiesWritesAndReads()
+    {
+        var r = await Find(Sample.HealthPath, "Current");
+
+        var (writeLine, _) = _p.Locate(Sample.HealthPath, "Current", 2);
+        var (readLine, _) = _p.Locate(Sample.PlayerPath, "Current");
+        Assert.Contains(r.References, x => x is { Kind: "write", Path: Sample.HealthPath } && x.Line == writeLine);
+        Assert.Contains(r.References, x => x is { Kind: "read", Path: Sample.PlayerPath } && x.Line == readLine);
+    }
+
+    [Fact]
+    public async Task IncrementIsAWrite()
+    {
+        var r = await Find(Sample.PlayerPath, "frames");
+
+        var (line, _) = _p.Locate(Sample.PlayerPath, "frames", 2);
+        Assert.Contains(r.References, x => x.Kind == "write" && x.Line == line);
+    }
+
+    [Fact]
+    public async Task WritesFilterReturnsOnlyWrites()
+    {
+        var r = await Find(Sample.HealthPath, "Current", kind: "writes");
+
+        Assert.NotEmpty(r.References);
+        Assert.All(r.References, x => Assert.Equal("write", x.Kind));
+    }
+
+    [Fact]
+    public async Task FindsImplementationsOfAnInterfaceMember()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 1, kind: "implementations");
+
+        var (implLine, _) = _p.Locate(Sample.HealthPath, "TakeDamage", 2);
+        Assert.Contains(r.References, x => x.Kind == "impl" && x.Line == implLine);
+        Assert.All(r.References, x => Assert.Equal("impl", x.Kind));
+    }
+
+    [Fact]
+    public async Task FindsImplementationsOfAnInterface()
+    {
+        var r = await Find(Sample.HealthPath, "IDamageable", occurrence: 1, kind: "implementations");
+
+        var (line, _) = _p.Locate(Sample.HealthPath, "class Health");
+        Assert.Contains(r.References, x => x.Kind == "impl" && x.Line == line);
+    }
+
+    [Fact]
+    public async Task CallsFilterReturnsOnlyCallsToThatImplementation()
+    {
+        // Enemy.TakeDamage の呼び出し（同じインターフェースの別の実装）は含めない。
+        // メソッドグループ（health.TakeDamage を delegate に渡す）は呼び出しではない。
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2, kind: "calls");
+
+        var (line, column) = _p.Locate(Sample.PlayerPath, "health.TakeDamage(speed)");
+        var call = Assert.Single(r.References);
+        Assert.Equal(("call", line, column + "health.".Length), (call.Kind, call.Line, call.Column));
+    }
+
+    [Fact]
+    public async Task MethodGroupIsAReferenceNotACall()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2);
+
+        var (line, _) = _p.Locate(Sample.PlayerPath, "System.Action<int> hit");
+        Assert.Contains(r.References, x => x.Kind == "ref" && x.Line == line);
+    }
+
+    [Fact]
+    public async Task InterfaceMemberIncludesCallsToEveryImplementation()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 1, kind: "calls");
+
+        Assert.Equal(2, r.References.Count);
+    }
+
+    [Fact]
+    public async Task TypeSearchDoesNotRepeatConstructorCalls()
+    {
+        var r = await Find(Sample.EnemyPath, "Enemy", kind: "all");
+
+        var (line, _) = _p.Locate(Sample.PlayerPath, "new Enemy()");
+        var atNew = r.References.Where(x => x.Path == Sample.PlayerPath && x.Line == line).ToList();
+        Assert.Equal("call", Assert.Single(atNew).Kind);
+    }
+
+    [Fact]
+    public async Task ResultsAreSortedByPathThenPosition()
+    {
+        var r = await Find(Sample.HealthPath, "Current");
+
+        var sorted = r.References
+            .OrderBy(x => x.Path, StringComparer.Ordinal)
+            .ThenBy(x => x.Line)
+            .ThenBy(x => x.Column)
+            .ToList();
+        Assert.Equal(sorted, r.References);
+    }
+
+    [Fact]
+    public async Task FlagsUnityMessagesAndSerializedFields()
+    {
+        Assert.True((await Find(Sample.PlayerPath, "Update")).Symbol.UnityMessage);
+        Assert.True((await Find(Sample.PlayerPath, "speed")).Symbol.SerializedField);
+        Assert.True((await Find(Sample.PlayerPath, "health")).Symbol.SerializedField);
+        Assert.False((await Find(Sample.PlayerPath, "frames")).Symbol.SerializedField);
+        Assert.False((await Find(Sample.PlayerPath, "EditorOnly")).Symbol.SerializedField); // static
+        Assert.False((await Find(Sample.HealthPath, "Current")).Symbol.SerializedField); // MonoBehaviour ではない
+        Assert.False((await Find(Sample.HealthPath, "TakeDamage", 2)).Symbol.UnityMessage);
+    }
+
+    [Fact]
+    public async Task PicksUpChangedFiles()
+    {
+        var before = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2, kind: "calls");
+        _p.Write(Sample.PlayerPath, Sample.Player.Replace(
+            "health.TakeDamage(speed);",
+            "health.TakeDamage(speed);\n        health.TakeDamage(1);"));
+
+        _host.FilesChanged([Sample.PlayerPath]);
+
+        var after = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2, kind: "calls");
+        Assert.Equal(before.References.Count + 1, after.References.Count);
+    }
+
+    [Fact]
+    public async Task DeletedFilesAreRemoved()
+    {
+        File.Delete(Path.Combine(_p.Root, Sample.PlayerPath));
+
+        _host.FilesChanged([Sample.PlayerPath]);
+
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2, kind: "calls");
+        Assert.Empty(r.References);
+    }
+
+    [Fact]
+    public async Task UnknownFileIsAnError()
+    {
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            _host.FindReferencesAsync("Assets/Nope.cs", 1, 1, "all", CancellationToken.None));
+        Assert.Contains("Assets/Nope.cs", e.Message);
+    }
+
+    [Fact]
+    public async Task PositionWithoutSymbolIsAnError()
+    {
+        // 3 行目は空行
+        await Assert.ThrowsAsync<RpcException>(() =>
+            _host.FindReferencesAsync(Sample.PlayerPath, 3, 1, "all", CancellationToken.None));
+        await Assert.ThrowsAsync<RpcException>(() =>
+            _host.FindReferencesAsync(Sample.PlayerPath, 999, 1, "all", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UnknownKindIsAnError()
+    {
+        await Assert.ThrowsAsync<RpcException>(() => Find(Sample.HealthPath, "Current", kind: "bogus"));
+    }
+
+    [Fact]
+    public async Task NotLoadedIsAnError()
+    {
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            new WorkspaceHost().FindReferencesAsync(Sample.PlayerPath, 1, 1, "all", CancellationToken.None));
+        Assert.Equal(RpcException.NotReady, e.Code);
+    }
+}

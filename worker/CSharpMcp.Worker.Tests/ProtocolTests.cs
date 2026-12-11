@@ -1,0 +1,227 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+
+namespace CSharpMcp.Worker.Tests;
+
+public class ProtocolTests
+{
+    static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>テストから 1 行ずつ渡す入力。</summary>
+    sealed class LineInput : TextReader
+    {
+        readonly Channel<string?> _lines = Channel.CreateUnbounded<string?>();
+
+        public void Send(string line) => _lines.Writer.TryWrite(line);
+
+        public void EndInput() => _lines.Writer.TryWrite(null);
+
+        public override async Task<string?> ReadLineAsync() => await _lines.Reader.ReadAsync();
+    }
+
+    /// <summary>書かれた行を 1 行ずつ取り出せる出力。</summary>
+    sealed class LineOutput : TextWriter
+    {
+        readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
+        readonly StringBuilder _current = new();
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            lock (_current)
+            {
+                if (value == '\n')
+                {
+                    _lines.Writer.TryWrite(_current.ToString());
+                    _current.Clear();
+                }
+                else
+                {
+                    _current.Append(value);
+                }
+            }
+        }
+
+        public override void Write(string? value)
+        {
+            foreach (var c in value ?? "")
+            {
+                Write(c);
+            }
+        }
+
+        public override Task WriteAsync(string? value)
+        {
+            Write(value);
+            return Task.CompletedTask;
+        }
+
+        public async Task<JsonNode> ReadAsync()
+        {
+            using var cts = new CancellationTokenSource(Timeout);
+            var line = await _lines.Reader.ReadAsync(cts.Token);
+            return JsonNode.Parse(line)!;
+        }
+
+        /// <summary>条件に合うメッセージが来るまで読む（通知と応答の順番は決まっていないため）。</summary>
+        public async Task<JsonNode> ReadUntilAsync(Func<JsonNode, bool> match)
+        {
+            while (true)
+            {
+                var msg = await ReadAsync();
+                if (match(msg))
+                {
+                    return msg;
+                }
+            }
+        }
+    }
+
+    static (WorkerServer Server, LineInput Input, LineOutput Output, Task Run) Start()
+    {
+        var input = new LineInput();
+        var output = new LineOutput();
+        var server = new WorkerServer(input, output);
+        return (server, input, output, Task.Run(server.RunAsync));
+    }
+
+    static bool IsResponse(JsonNode m, int id) => m["id"] is JsonValue v && v.TryGetValue<int>(out var n) && n == id;
+
+    static string? State(JsonNode m) =>
+        (string?)m["method"] == "status" ? (string?)m["params"]?["state"] : null;
+
+    [Fact]
+    public async Task InitializeAnswersAndReportsLoadingThenReady()
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        var init = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject { ["root"] = p.Root, ["clientVersion"] = "test" },
+        };
+        input.Send(init.ToJsonString());
+
+        var states = new List<string>();
+        var answered = false;
+        while (!answered || !states.Contains("ready"))
+        {
+            var msg = await output.ReadAsync();
+            Assert.Equal("2.0", (string?)msg["jsonrpc"]);
+            if (IsResponse(msg, 1))
+            {
+                Assert.NotNull(msg["result"]?["version"]);
+                answered = true;
+            }
+            else if (State(msg) is { } s)
+            {
+                states.Add(s);
+                if (s == "ready")
+                {
+                    Assert.Equal(2, (int?)msg["params"]?["projects"]);
+                }
+            }
+        }
+        Assert.Equal(new[] { "loading", "ready" }, states);
+
+        input.Send("""{"jsonrpc":"2.0","method":"exit"}""");
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task FindReferencesOverTheProtocol()
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject { ["root"] = p.Root },
+        }.ToJsonString());
+        await output.ReadUntilAsync(m => State(m) == "ready");
+
+        var (line, column) = p.Locate(Sample.HealthPath, "Current");
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 2,
+            ["method"] = "findReferences",
+            ["params"] = new JsonObject
+            {
+                ["path"] = Sample.HealthPath,
+                ["line"] = line,
+                ["column"] = column,
+                ["kind"] = "all",
+            },
+        }.ToJsonString());
+        var res = await output.ReadUntilAsync(m => IsResponse(m, 2));
+
+        Assert.Null(res["error"]);
+        Assert.Equal("Current", (string?)res["result"]?["symbol"]?["name"]);
+        var kinds = res["result"]!["references"]!.AsArray().Select(r => (string?)r!["kind"]).ToList();
+        Assert.Contains("def", kinds);
+        Assert.Contains("write", kinds);
+        Assert.Contains("read", kinds);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task UnknownMethodIsAnError()
+    {
+        var (_, input, output, run) = Start();
+        input.Send("""{"jsonrpc":"2.0","id":7,"method":"bogus","params":{}}""");
+
+        var res = await output.ReadAsync();
+
+        Assert.Equal(7, (int?)res["id"]);
+        Assert.Equal(-32601, (int?)res["error"]?["code"]);
+        Assert.Null(res["result"]);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task RequestBeforeInitializeIsNotReady()
+    {
+        var (_, input, output, run) = Start();
+        input.Send("""{"jsonrpc":"2.0","id":3,"method":"findReferences","params":{"path":"Assets/A.cs","line":1,"column":1}}""");
+
+        var res = await output.ReadAsync();
+
+        Assert.Equal(RpcException.NotReady, (int?)res["error"]?["code"]);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task MalformedLinesAreAnsweredAndTheLoopContinues()
+    {
+        var (_, input, output, run) = Start();
+        input.Send("not json");
+        input.Send("");
+        input.Send("""{"jsonrpc":"2.0","method":"filesChanged","params":{"paths":["Assets/A.cs"]}}""");
+        input.Send("""{"jsonrpc":"2.0","id":9,"method":"bogus"}""");
+
+        var parseError = await output.ReadAsync();
+        Assert.Equal(-32700, (int?)parseError["error"]?["code"]);
+        var next = await output.ReadAsync();
+        Assert.Equal(9, (int?)next["id"]); // 通知には応答しない
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task EndOfInputStopsTheLoop()
+    {
+        var (_, input, _, run) = Start();
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+}

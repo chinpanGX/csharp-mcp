@@ -1,0 +1,311 @@
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+
+namespace CSharpMcp.Worker;
+
+/// <summary>読み込みの結果。<c>status</c> 通知の中身になる。</summary>
+public sealed record LoadStatus(
+    string State,
+    int Projects,
+    int Documents,
+    int UnresolvedReferences,
+    IReadOnlyList<string> Warnings,
+    string? Message = null);
+
+/// <summary>
+/// Unity プロジェクトの AdhocWorkspace を持つ。
+/// 読み取りはそのときの <see cref="Solution"/>（不変）を使うのでロックしない。
+/// 変更（読み込み・ファイルの変更）は 1 つずつ行う（仕様 3.3 の単一ライター）。
+/// </summary>
+public sealed class WorkspaceHost
+{
+    /// <summary>警告に並べる最大数（残りは件数だけ出す）。</summary>
+    const int MaxWarnings = 10;
+
+    static readonly DirectoryAnalyzerLoader s_analyzerLoader = new();
+
+    /// <summary>ワークスペースとルート。いっしょに差し替える。</summary>
+    sealed record State(AdhocWorkspace Workspace, string Root);
+
+    readonly object _writeGate = new();
+    readonly object _changesGate = new();
+    State? _state;
+    Task _changes = Task.CompletedTask;
+
+    /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
+    public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
+
+    /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
+    public LoadStatus Load(string root)
+    {
+        lock (_writeGate)
+        {
+            root = Path.GetFullPath(root);
+            var (workspace, status) = Build(root);
+            // 古いワークスペースは、まだ使っている要求があるかもしれないので Dispose しない（GC に任せる）。
+            Volatile.Write(ref _state, workspace is null ? null : new State(workspace, root));
+            return status;
+        }
+    }
+
+    static (AdhocWorkspace? Workspace, LoadStatus Status) Build(string root)
+    {
+        var csprojPaths = Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (csprojPaths.Count == 0)
+        {
+            return (null, new LoadStatus("failed", 0, 0, 0, [],
+                "no .csproj found at the project root; regenerate project files in Unity (Preferences > External Tools)"));
+        }
+
+        var warnings = new List<string>();
+        var projects = new List<UnityCsproj>();
+        foreach (var path in csprojPaths)
+        {
+            try
+            {
+                projects.Add(UnityCsproj.Load(path));
+            }
+            catch (Exception e) when (e is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+            {
+                warnings.Add($"failed to read {Path.GetFileName(path)}: {e.Message}");
+            }
+        }
+        if (projects.Count == 0)
+        {
+            return (null, new LoadStatus("failed", 0, 0, 0, Limit(warnings), "no .csproj could be read"));
+        }
+
+        var ids = projects.ToDictionary(p => p.Path, p => ProjectId.CreateNewId(p.Name), StringComparer.OrdinalIgnoreCase);
+        var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        var analyzers = new Dictionary<string, AnalyzerFileReference>(StringComparer.OrdinalIgnoreCase);
+        var missingReferences = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var infos = new List<ProjectInfo>();
+        foreach (var p in projects)
+        {
+            var id = ids[p.Path];
+            var documents = p.Compile
+                .Where(File.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(src => CreateDocument(id, src))
+                .ToList();
+
+            var metadata = new List<MetadataReference>();
+            foreach (var hint in p.HintPaths)
+            {
+                if (!references.TryGetValue(hint, out var r))
+                {
+                    if (!File.Exists(hint))
+                    {
+                        missingReferences.Add(hint);
+                        continue;
+                    }
+                    r = MetadataReference.CreateFromFile(hint);
+                    references[hint] = r;
+                }
+                metadata.Add(r);
+            }
+
+            var analyzerRefs = new List<AnalyzerReference>();
+            foreach (var a in p.Analyzers.Where(File.Exists))
+            {
+                if (!analyzers.TryGetValue(a, out var ar))
+                {
+                    ar = new AnalyzerFileReference(a, s_analyzerLoader);
+                    analyzers[a] = ar;
+                }
+                analyzerRefs.Add(ar);
+            }
+
+            foreach (var missing in p.ProjectReferences.Where(r => !ids.ContainsKey(r)))
+            {
+                missingReferences.Add(missing);
+            }
+            var projectRefs = p.ProjectReferences
+                .Where(ids.ContainsKey)
+                .Select(r => new ProjectReference(ids[r]))
+                .ToList();
+
+            var langVersion = LanguageVersion.Latest;
+            if (p.LangVersion is { } lv && !LanguageVersionFacts.TryParse(lv, out langVersion))
+            {
+                langVersion = LanguageVersion.Latest;
+            }
+            var parseOptions = new CSharpParseOptions(
+                languageVersion: langVersion,
+                documentationMode: DocumentationMode.None,
+                preprocessorSymbols: p.DefineConstants);
+            var nullable = p.Nullable is { } n && Enum.TryParse<NullableContextOptions>(n, ignoreCase: true, out var parsed)
+                ? parsed
+                : NullableContextOptions.Disable;
+            var compilationOptions = new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                allowUnsafe: p.AllowUnsafeBlocks,
+                nullableContextOptions: nullable);
+
+            infos.Add(ProjectInfo.Create(
+                id,
+                VersionStamp.Create(),
+                p.Name,
+                p.AssemblyName,
+                LanguageNames.CSharp,
+                filePath: p.Path,
+                compilationOptions: compilationOptions,
+                parseOptions: parseOptions,
+                documents: documents,
+                projectReferences: projectRefs,
+                metadataReferences: metadata,
+                analyzerReferences: analyzerRefs));
+        }
+
+        foreach (var m in missingReferences)
+        {
+            warnings.Add($"missing reference: {Path.GetFileName(m)}");
+        }
+
+        var workspace = new AdhocWorkspace();
+        workspace.AddSolution(SolutionInfo.Create(SolutionId.CreateNewId(), VersionStamp.Create(), projects: infos));
+        var state = warnings.Count == 0 ? "ready" : "degraded";
+        var status = new LoadStatus(
+            state,
+            infos.Count,
+            infos.Sum(i => i.Documents.Count),
+            missingReferences.Count,
+            Limit(warnings));
+        return (workspace, status);
+    }
+
+    static IReadOnlyList<string> Limit(List<string> warnings)
+    {
+        if (warnings.Count <= MaxWarnings)
+        {
+            return warnings;
+        }
+        var shown = warnings.Take(MaxWarnings).ToList();
+        shown.Add($"... and {warnings.Count - MaxWarnings} more");
+        return shown;
+    }
+
+    static DocumentInfo CreateDocument(ProjectId project, string path) =>
+        DocumentInfo.Create(
+            DocumentId.CreateNewId(project, path),
+            Path.GetFileName(path),
+            loader: TextLoader.From(TextAndVersion.Create(ReadText(path), VersionStamp.Create(), path)),
+            filePath: path);
+
+    static SourceText ReadText(string path) => SourceText.From(File.ReadAllText(path, Encoding.UTF8), Encoding.UTF8);
+
+    /// <summary>
+    /// ファイルの変更を反映する（パスはルートからの相対）。
+    /// 消えたファイルはプロジェクトから外し、どのプロジェクトにもない新しい .cs は Assembly-CSharp（なければ最初のプロジェクト）に足す。
+    /// </summary>
+    public void FilesChanged(IEnumerable<string> relativePaths)
+    {
+        lock (_writeGate)
+        {
+            if (_state is not { } state)
+            {
+                return;
+            }
+            var workspace = state.Workspace;
+            var solution = workspace.CurrentSolution;
+            foreach (var rel in relativePaths)
+            {
+                var full = FullPath(state.Root, rel);
+                var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
+                var exists = File.Exists(full);
+                try
+                {
+                    if (existing.Count > 0)
+                    {
+                        solution = exists
+                            ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, ReadText(full)))
+                            : solution.RemoveDocuments([.. existing]);
+                    }
+                    else if (exists && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var project = solution.Projects.FirstOrDefault(p => p.Name == "Assembly-CSharp")
+                            ?? solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault();
+                        if (project is not null)
+                        {
+                            solution = solution.AddDocument(CreateDocument(project.Id, full));
+                        }
+                    }
+                }
+                catch (IOException e)
+                {
+                    Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
+                }
+            }
+            if (!workspace.TryApplyChanges(solution))
+            {
+                Console.Error.WriteLine("csharp-mcp-worker: failed to apply file changes");
+            }
+        }
+    }
+
+    /// <summary>
+    /// ファイルの変更を、受け取った順に裏で反映する。<see cref="FindReferencesAsync"/> は、
+    /// それより前に受け取った変更が反映されるのを待ってから答える。
+    /// </summary>
+    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths)
+    {
+        lock (_changesGate)
+        {
+            _changes = _changes.ContinueWith(
+                _ =>
+                {
+                    try
+                    {
+                        FilesChanged(relativePaths);
+                    }
+                    catch (Exception e)
+                    {
+                        Console.Error.WriteLine($"csharp-mcp-worker: filesChanged failed: {e}");
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+    }
+
+    internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
+
+    internal static IEnumerable<Document> FindDocuments(Solution solution, string fullPath) =>
+        solution.Projects
+            .SelectMany(p => p.Documents)
+            .Where(d => string.Equals(d.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>ルートからの相対パス（区切りは /）。ルートの外なら null。</summary>
+    internal static string? RelativePath(string root, string? fullPath)
+    {
+        if (string.IsNullOrEmpty(fullPath) || !Path.IsPathRooted(fullPath))
+        {
+            return null;
+        }
+        var rel = Path.GetRelativePath(root, fullPath);
+        if (rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(rel))
+        {
+            return null;
+        }
+        return rel.Replace('\\', '/');
+    }
+
+    public async Task<FindReferencesResult> FindReferencesAsync(string path, int line, int column, string kind, CancellationToken ct)
+    {
+        Task changes;
+        lock (_changesGate)
+        {
+            changes = _changes;
+        }
+        await changes.WaitAsync(ct);
+        var state = Volatile.Read(ref _state)
+            ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
+        return await ReferenceFinder.FindAsync(state.Root, state.Workspace.CurrentSolution, path, line, column, kind, ct);
+    }
+}
