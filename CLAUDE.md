@@ -9,6 +9,7 @@ Unity の C# コードを AI が速く・軽く検索できるようにする MC
 - `crates/csharp-mcp`: MCP サーバー本体(Rust)
 - `crates/csharp-mcp-syntax`: `#if` の評価と tree-sitter によるパース(Rust)
 - `crates/parse-survey`: 構文エラー率と速度を測る検証ツール(Rust)
+- `worker/CSharpMcp.Worker`: 第2層のワーカー(C# + Roslyn、`csharp-mcp-worker`)。テストは `worker/CSharpMcp.Worker.Tests`
 - `spikes/RoslynUnityProbe`: Roslyn で Unity の csproj を読む検証ツール(C#)
 - `tests/fixtures/UnityProbeProject`: 検証用の小さな Unity プロジェクト
 - `.claude/hooks/guard-git.sh`: main への push などを止めるフック(テストは `tests/hooks/`)
@@ -22,10 +23,11 @@ cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all
 dotnet build spikes/RoslynUnityProbe -c Release
+dotnet test worker/CSharpMcp.Worker.Tests -c Release
 bash tests/hooks/guard-git.test.sh
 ```
 
-C# のテストプロジェクトができたら `dotnet test` もここと CI に足してください。
+クラウドのセッションでは .NET を取得できないので、C# のビルドとテストは CI で確かめます。
 
 ## 進め方
 

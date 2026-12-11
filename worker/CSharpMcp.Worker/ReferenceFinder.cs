@@ -1,0 +1,233 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FindSymbols;
+
+namespace CSharpMcp.Worker;
+
+/// <summary>参照されているシンボルの情報。</summary>
+public sealed record SymbolSummary(
+    string Name,
+    string Kind,
+    string Display,
+    bool UnityMessage,
+    bool SerializedField);
+
+/// <summary>
+/// 参照 1 件。行と列は 1 始まり（列は UTF-16 のコード単位）。
+/// Kind: def（宣言）/ read / write / call / impl（実装・派生・オーバーライド）/ ref（型などへの参照）。
+/// </summary>
+public sealed record ReferenceItem(string Path, int Line, int Column, string Kind);
+
+public sealed record FindReferencesResult(SymbolSummary Symbol, IReadOnlyList<ReferenceItem> References);
+
+internal static class ReferenceFinder
+{
+    static readonly HashSet<string> s_kinds = ["all", "implementations", "calls", "writes"];
+
+    /// <summary>Unity がリフレクションで呼ぶ MonoBehaviour / ScriptableObject のメソッド。</summary>
+    static readonly HashSet<string> s_unityMessages =
+    [
+        "Awake", "Start", "Update", "FixedUpdate", "LateUpdate", "OnEnable", "OnDisable", "OnDestroy",
+        "OnValidate", "Reset", "OnGUI", "OnApplicationFocus", "OnApplicationPause", "OnApplicationQuit",
+        "OnBecameVisible", "OnBecameInvisible", "OnDrawGizmos", "OnDrawGizmosSelected",
+        "OnTriggerEnter", "OnTriggerExit", "OnTriggerStay", "OnTriggerEnter2D", "OnTriggerExit2D", "OnTriggerStay2D",
+        "OnCollisionEnter", "OnCollisionExit", "OnCollisionStay", "OnCollisionEnter2D", "OnCollisionExit2D", "OnCollisionStay2D",
+        "OnControllerColliderHit", "OnJointBreak", "OnJointBreak2D", "OnParticleCollision", "OnParticleTrigger",
+        "OnMouseDown", "OnMouseUp", "OnMouseUpAsButton", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag",
+        "OnAnimatorMove", "OnAnimatorIK", "OnAudioFilterRead", "OnRenderObject", "OnWillRenderObject",
+        "OnPreCull", "OnPreRender", "OnPostRender", "OnRenderImage", "OnTransformChildrenChanged",
+        "OnTransformParentChanged", "OnRectTransformDimensionsChange", "OnCanvasGroupChanged",
+        "OnBeforeTransformParentChanged", "OnDidApplyAnimationProperties",
+    ];
+
+    public static async Task<FindReferencesResult> FindAsync(
+        WorkspaceHost host, Solution solution, string path, int line, int column, string kind, CancellationToken ct)
+    {
+        if (!s_kinds.Contains(kind))
+        {
+            throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use all, implementations, calls or writes)");
+        }
+        var document = WorkspaceHost.FindDocuments(solution, host.FullPath(path)).FirstOrDefault()
+            ?? throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
+        var text = await document.GetTextAsync(ct);
+        if (line < 1 || line > text.Lines.Count)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"line {line} is out of range (1-{text.Lines.Count})");
+        }
+        var textLine = text.Lines[line - 1];
+        if (column < 1 || column - 1 > textLine.Span.Length)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"column {column} is out of range on line {line}");
+        }
+        var position = textLine.Start + column - 1;
+        var symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, ct)
+            ?? throw new RpcException(RpcException.RequestFailed, $"no symbol at {path}:{line}:{column}");
+
+        var results = new HashSet<ReferenceItem>();
+        void Add(Location location, string k)
+        {
+            if (!location.IsInSource || host.RelativePath(location.SourceTree?.FilePath) is not { } rel)
+            {
+                return; // ソースジェネレーターの出力などは返さない
+            }
+            var start = location.GetLineSpan().StartLinePosition;
+            results.Add(new ReferenceItem(rel, start.Line + 1, start.Character + 1, k));
+        }
+        bool Wanted(string k) => kind switch
+        {
+            "implementations" => k == "impl",
+            "calls" => k == "call",
+            "writes" => k == "write",
+            _ => true,
+        };
+
+        if (kind == "all")
+        {
+            foreach (var location in symbol.Locations)
+            {
+                Add(location, "def");
+            }
+        }
+
+        if (kind != "implementations")
+        {
+            foreach (var referenced in await SymbolFinder.FindReferencesAsync(symbol, solution, ct))
+            {
+                foreach (var location in referenced.Locations)
+                {
+                    if (location.IsImplicit)
+                    {
+                        continue;
+                    }
+                    var k = await ClassifyAsync(referenced.Definition, location, ct);
+                    if (Wanted(k))
+                    {
+                        Add(location.Location, k);
+                    }
+                }
+            }
+        }
+
+        if (kind is "all" or "implementations")
+        {
+            foreach (var impl in await FindImplementationsAsync(symbol, solution, ct))
+            {
+                foreach (var location in impl.Locations)
+                {
+                    Add(location, "impl");
+                }
+            }
+        }
+
+        var sorted = results
+            .OrderBy(r => r.Path, StringComparer.Ordinal)
+            .ThenBy(r => r.Line)
+            .ThenBy(r => r.Column)
+            .ThenBy(r => r.Kind, StringComparer.Ordinal)
+            .ToList();
+        return new FindReferencesResult(Summarize(symbol), sorted);
+    }
+
+    static async Task<IEnumerable<ISymbol>> FindImplementationsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
+    {
+        switch (symbol)
+        {
+            case INamedTypeSymbol { TypeKind: TypeKind.Interface } type:
+                return await SymbolFinder.FindImplementationsAsync(type, solution, transitive: true, cancellationToken: ct);
+            case INamedTypeSymbol { TypeKind: TypeKind.Class } type:
+                return await SymbolFinder.FindDerivedClassesAsync(type, solution, transitive: true, cancellationToken: ct);
+            case IMethodSymbol or IPropertySymbol or IEventSymbol:
+                var implementations = await SymbolFinder.FindImplementationsAsync(symbol, solution, cancellationToken: ct);
+                var overrides = await SymbolFinder.FindOverridesAsync(symbol, solution, cancellationToken: ct);
+                return implementations.Concat(overrides);
+            default:
+                return [];
+        }
+    }
+
+    static async Task<string> ClassifyAsync(ISymbol definition, ReferenceLocation location, CancellationToken ct)
+    {
+        switch (definition)
+        {
+            case IMethodSymbol:
+                return "call";
+            case IFieldSymbol or IPropertySymbol or IEventSymbol or ILocalSymbol or IParameterSymbol:
+                var root = await location.Document.GetSyntaxRootAsync(ct);
+                var node = root?.FindNode(location.Location.SourceSpan, getInnermostNodeForTie: true);
+                return node is not null && IsWrittenTo(node) ? "write" : "read";
+            default:
+                return "ref";
+        }
+    }
+
+    /// <summary>代入の左辺、++ / --、out / ref 引数なら書き込み。</summary>
+    static bool IsWrittenTo(SyntaxNode node)
+    {
+        // a.b.Name や this.Name は、いちばん外側の式で判定する
+        var expr = node;
+        while (expr.Parent is MemberAccessExpressionSyntax ma && ma.Name == expr
+            || expr.Parent is MemberBindingExpressionSyntax
+            || expr.Parent is ConditionalAccessExpressionSyntax ca && ca.WhenNotNull == expr)
+        {
+            expr = expr.Parent;
+        }
+        return expr.Parent switch
+        {
+            AssignmentExpressionSyntax a => a.Left == expr,
+            PrefixUnaryExpressionSyntax p => p.IsKind(SyntaxKind.PreIncrementExpression) || p.IsKind(SyntaxKind.PreDecrementExpression),
+            PostfixUnaryExpressionSyntax p => p.IsKind(SyntaxKind.PostIncrementExpression) || p.IsKind(SyntaxKind.PostDecrementExpression),
+            ArgumentSyntax arg => arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword),
+            _ => false,
+        };
+    }
+
+    static SymbolSummary Summarize(ISymbol symbol) => new(
+        symbol.Name,
+        symbol.Kind.ToString(),
+        symbol.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat),
+        IsUnityMessage(symbol),
+        IsSerializedField(symbol));
+
+    static bool IsUnityMessage(ISymbol symbol) =>
+        symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false } method
+        && s_unityMessages.Contains(method.Name)
+        && (DerivesFrom(method.ContainingType, "UnityEngine.MonoBehaviour")
+            || DerivesFrom(method.ContainingType, "UnityEngine.ScriptableObject"));
+
+    /// <summary>Unity がシリアライズするフィールド（シーンやプレハブから値が入る）。</summary>
+    static bool IsSerializedField(ISymbol symbol)
+    {
+        if (symbol is not IFieldSymbol { IsStatic: false, IsConst: false, IsReadOnly: false } field)
+        {
+            return false;
+        }
+        var attributes = field.GetAttributes().Select(a => a.AttributeClass?.ToDisplayString()).ToList();
+        if (attributes.Contains("System.NonSerializedAttribute"))
+        {
+            return false;
+        }
+        var type = field.ContainingType;
+        var serializableType = DerivesFrom(type, "UnityEngine.Object")
+            || type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.SerializableAttribute");
+        if (!serializableType)
+        {
+            return false;
+        }
+        return field.DeclaredAccessibility == Accessibility.Public
+            || attributes.Contains("UnityEngine.SerializeField")
+            || attributes.Contains("UnityEngine.SerializeReference");
+    }
+
+    static bool DerivesFrom(INamedTypeSymbol? type, string fullName)
+    {
+        for (var t = type; t is not null; t = t.BaseType)
+        {
+            if (t.ToDisplayString() == fullName)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
