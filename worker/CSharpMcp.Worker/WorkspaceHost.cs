@@ -106,9 +106,9 @@ public sealed class WorkspaceHost
                     }
                     try
                     {
+                        // 壊れた DLL やネイティブ DLL（.NET のアセンブリでないもの）をここで弾く
+                        System.Reflection.AssemblyName.GetAssemblyName(hint);
                         r = MetadataReference.CreateFromFile(hint);
-                        // メタデータを今読んで、壊れた DLL やネイティブ DLL をここで弾く
-                        ((PortableExecutableReference)r).GetMetadata();
                     }
                     catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException)
                     {
