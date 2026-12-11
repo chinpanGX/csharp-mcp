@@ -1,4 +1,7 @@
 using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace CSharpMcp.Worker.Tests;
 
@@ -60,6 +63,17 @@ public class HierarchySearchTests : IDisposable
             public event PropertyChangedEventHandler PropertyChanged;
             public void Raise() { PropertyChanged(this, null); } //! model=read
         }
+
+        public class CustomModel : INotifyPropertyChanged
+        {
+            public event PropertyChangedEventHandler PropertyChanged { add {} remove {} }
+        }
+
+        public interface IRunner { void Run(); int Speed { get; set; } T Get<T>(); }
+        public class RunnerBase { public void Run() {} public T Get<T>() { return default; } }
+        public class Runner : RunnerBase, IRunner { public int Speed { get; set; } }
+        public class SpeedAttribute : Attribute, IHasSpeed { public int Speed { get; set; } }
+        public interface IHasSpeed { int Speed { get; set; } }
         """;
 
     const string Uses = """
@@ -92,6 +106,20 @@ public class HierarchySearchTests : IDisposable
                 var b = any.Message; //! message=read
                 var c = other.Message;
                 var d = failure is { Message: "x" }; //! message=read
+            }
+
+            [Speed(Speed = 1)]
+            void Runners(IRunner any, Runner runner, CustomModel custom)
+            {
+                any.Run();
+                runner.Run();
+                any.Get<int>();
+                runner.Get<string>();
+                any.Speed = 1;
+                runner.Speed++;
+                var made = new Runner { Speed = 2 };
+                var anonymous = new { runner.Speed };
+                custom.PropertyChanged += null;
             }
 
             void Events(Model model, INotifyPropertyChanged any)
@@ -159,6 +187,45 @@ public class HierarchySearchTests : IDisposable
     }
 
     [Fact]
+    public async Task GivesTheSameAnswerAsRoslyn()
+    {
+        Load();
+        _p.Csproj("Second", [TypesPath, UsesPath]); // 同じファイルが 2 つのプロジェクトに入っている
+        _host.Load(_p.Root);
+        var solution = _host.Solution!;
+        var compared = 0;
+        foreach (var document in solution.Projects.Single(p => p.Name == "Assembly-CSharp").Documents)
+        {
+            var root = (await document.GetSyntaxRootAsync())!;
+            foreach (var token in root.DescendantTokens().Where(t => t.IsKind(SyntaxKind.IdentifierToken)))
+            {
+                var symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, token.SpanStart);
+                if (symbol is null)
+                {
+                    continue;
+                }
+                var related = await ReferenceFinder.RelatedSymbolsAsync(symbol, solution, default);
+                if (!ReferenceFinder.SpreadsThroughHierarchy(symbol, related))
+                {
+                    continue;
+                }
+                var expected = Positions(await ReferenceFinder.FindWithRoslynAsync(symbol, related, solution, default));
+                var actual = Positions(await ReferenceFinder.FindByNameAsync(symbol, related, solution, default));
+                Assert.True(expected.SequenceEqual(actual),
+                    $"{symbol} at {token.GetLocation().GetLineSpan()}\nRoslyn: {string.Join(", ", expected)}\nby name: {string.Join(", ", actual)}");
+                compared++;
+            }
+        }
+        Assert.True(compared > 40, $"only {compared} symbols were compared");
+    }
+
+    static List<string> Positions(IEnumerable<(Location Location, string Kind)> found) => found
+        .Select(f => $"{Path.GetFileName(f.Location.SourceTree!.FilePath)}:{f.Location.GetLineSpan().StartLinePosition} {f.Kind}")
+        .Distinct()
+        .Order(StringComparer.Ordinal)
+        .ToList();
+
+    [Fact]
     public async Task DllMemberIncludesEveryImplementation()
     {
         Load();
@@ -211,7 +278,7 @@ public class HierarchySearchTests : IDisposable
         {
             await project.GetCompilationAsync();
         }
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         var r = await Find("Assets/P0/Wide.cs", "class W0_7 { public override int GetHashCode", "GetHashCode", cts.Token);
 

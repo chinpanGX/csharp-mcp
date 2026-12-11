@@ -143,7 +143,7 @@ internal static class ReferenceFinder
         _ => 5,
     };
 
-    static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindWithRoslynAsync(
+    internal static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindWithRoslynAsync(
         ISymbol symbol, Dictionary<object, ISymbol> related, Solution solution, CancellationToken ct)
     {
         var found = new List<(Location, string)>();
@@ -173,7 +173,7 @@ internal static class ReferenceFinder
     /// FindReferencesAsync が、<paramref name="symbol"/> から継承の階層全体に広がるか。object.ToString() や
     /// IDisposable.Dispose() まで上がると、そこからすべての実装に下るので、大きなプロジェクトでは何分もかかる。
     /// </summary>
-    static bool SpreadsThroughHierarchy(ISymbol symbol, Dictionary<object, ISymbol> related) =>
+    internal static bool SpreadsThroughHierarchy(ISymbol symbol, Dictionary<object, ISymbol> related) =>
         related.Count > 1 && symbol is
             IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation }
             or IPropertySymbol { IsIndexer: false }
@@ -183,11 +183,16 @@ internal static class ReferenceFinder
     /// <paramref name="related"/> への参照だけを、名前が同じ識別子を 1 つずつ調べて探す。
     /// shortcut: \u でエスケープした識別子は見つからない。C# 9 のコードで使われていたら、文字列での絞り込みをやめる。
     /// </summary>
-    static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindByNameAsync(
+    internal static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindByNameAsync(
         ISymbol symbol, Dictionary<object, ISymbol> related, Solution solution, CancellationToken ct)
     {
         // 明示的な実装の名前は「System.IDisposable.Dispose」の形
         var names = related.Values.Select(s => s.Name[(s.Name.LastIndexOf('.') + 1)..]).ToHashSet(StringComparer.Ordinal);
+        // Roslyn は、抑制の文字列をイベントと明示的な実装では探さない
+        var ids = related.Values
+            .Where(s => s is IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
+            .Select(s => s.OriginalDefinition.GetDocumentationCommentId())
+            .ToHashSet(StringComparer.Ordinal);
         bool Matches(ISymbol? s) => s is not null && related.ContainsKey(Key(s));
 
         var found = new ConcurrentBag<(Location, string)>();
@@ -212,9 +217,9 @@ internal static class ReferenceFinder
                         found.Add((t.GetLocation(), Classify(symbol, name)));
                     }
                 }
-                else if (symbol is not IEventSymbol && SuppressionTarget(t, related.Values) is { } span)
+                else if (SuppressionTarget(t, ids) is { } start)
                 {
-                    found.Add((Location.Create(root.SyntaxTree, span), Classify(symbol, t.Parent)));
+                    found.Add((Location.Create(root.SyntaxTree, new TextSpan(start, 0)), Classify(symbol, t.Parent)));
                 }
             }
         });
@@ -222,33 +227,31 @@ internal static class ReferenceFinder
     }
 
     /// <summary>[assembly: SuppressMessage(..., Target = "~M:Foo.Bar")] の文字列が指すシンボルの名前の位置。</summary>
-    static TextSpan? SuppressionTarget(SyntaxToken token, IEnumerable<ISymbol> symbols)
+    static int? SuppressionTarget(SyntaxToken token, HashSet<string?> ids)
     {
         if (!token.IsKind(SyntaxKind.StringLiteralToken)
             || token.Parent?.Parent is not AttributeArgumentSyntax
             {
                 NameEquals.Name.Identifier.ValueText: "Target",
-                Parent.Parent: AttributeSyntax { Parent: AttributeListSyntax { Target: not null } } attribute,
+                Parent.Parent: AttributeSyntax { Parent: AttributeListSyntax { Target.Identifier.ValueText: "assembly" or "module" } } attribute,
             }
             || !attribute.Name.ToString().Contains("SuppressMessage", StringComparison.Ordinal))
         {
             return null;
         }
         var target = token.ValueText.TrimStart('~');
-        if (!symbols.Any(s => s.OriginalDefinition.GetDocumentationCommentId() == target))
+        if (!ids.Contains(target))
         {
             return null;
         }
-        var head = target.Split('(')[0];
-        var start = token.Text.IndexOf(target, StringComparison.Ordinal) + head.LastIndexOf('.') + 1;
-        return new TextSpan(token.SpanStart + start, head.Length - head.LastIndexOf('.') - 1);
+        return token.SpanStart + token.Text.IndexOf(target, StringComparison.Ordinal) + target.Split('(')[0].LastIndexOf('.') + 1;
     }
 
     /// <summary>
     /// 参照を返すシンボルの集まり。型ならその型とコンストラクタ（new の位置はコンストラクタの参照として返るため）。
     /// メンバーなら、それ自身、オーバーライド元・実装しているインターフェースのメンバー、実装・オーバーライド先。
     /// </summary>
-    static async Task<Dictionary<object, ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
+    internal static async Task<Dictionary<object, ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
     {
         var set = new Dictionary<object, ISymbol> { [Key(symbol)] = symbol };
         if (symbol is INamedTypeSymbol type)

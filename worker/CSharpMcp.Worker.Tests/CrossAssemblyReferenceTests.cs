@@ -37,6 +37,11 @@ public class CrossAssemblyReferenceTests : IDisposable
                 public override void Show() {}
             }
 
+            public class Runner : Game.Base.IRun
+            {
+                public void Go() {}
+            }
+
             public class Drawer
             {
                 public void Run(Ext.View view) { view.Show(); }
@@ -63,6 +68,7 @@ public class CrossAssemblyReferenceTests : IDisposable
         public class Caller
         {
             void Call(Game.Core.Panel panel) { panel.Draw(); }
+            void Go(Game.Core.Runner runner) { runner.Go(); }
         }
         """;
 
@@ -88,7 +94,7 @@ public class CrossAssemblyReferenceTests : IDisposable
 
     public CrossAssemblyReferenceTests()
     {
-        _p.Write("Assets/Base/Marker.cs", "namespace Game.Base { public class Marker {} public interface IDraw { void Draw(); } }");
+        _p.Write("Assets/Base/Marker.cs", "namespace Game.Base { public class Marker {} public interface IDraw { void Draw(); } public interface IRun { void Go(); } }");
         _p.Write(WidgetPath, Widget);
         _p.Write(HudPath, Hud);
         _p.Write(OtherPath, Other);
@@ -131,6 +137,13 @@ public class CrossAssemblyReferenceTests : IDisposable
     public async Task OverrideOfADllMethodIncludesCallsToTheBaseMethod()
     {
         Assert.Equal(Call(WidgetPath, "view.Show()", "Show"), await Calls(HudPath, "Show"));
+    }
+
+    [Fact]
+    public async Task InterfaceMemberIncludesCallsInProjectsThatOnlyReferenceTheImplementation()
+    {
+        // Assembly-CSharp は、実装のある Game.Core だけを参照し、インターフェースのある Game.Base は参照しない。
+        Assert.Equal(Call(HudPath, "{ runner.Go(); }", "Go"), await Calls("Assets/Base/Marker.cs", "Go"));
     }
 
     [Fact]
