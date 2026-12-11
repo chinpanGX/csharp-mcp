@@ -181,6 +181,23 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
+    public void UnreadableFileDoesNotStopTheOthers()
+    {
+        _p.Write(Sample.HealthPath, Sample.Health + "// edited");
+        _p.Write(Sample.PlayerPath, Sample.Player + "// edited");
+
+        using (FakeUnityProject.MakeUnreadable(Path.Combine(_p.Root, Sample.HealthPath)))
+        {
+            _host.FilesChanged([Sample.HealthPath, Sample.PlayerPath]);
+        }
+
+        string TextOf(string name) => _host.Solution!.Projects
+            .SelectMany(p => p.Documents).Single(d => d.Name == name).GetTextAsync().Result.ToString();
+        Assert.EndsWith("// edited", TextOf("Player.cs"));
+        Assert.False(TextOf("Health.cs").EndsWith("// edited", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void NewFileGoesToTheProjectOfItsAsmdef()
     {
         _p.Write("Assets/Core/Game.Core.asmdef", """{ "name": "Game.Core", "references": [] }""");
