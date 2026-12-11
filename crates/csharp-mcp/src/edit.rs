@@ -1,15 +1,19 @@
 //! `edit_symbol`: シンボル単位の安全な書き換え（仕様 5 章ツール 4）。
 //!
-//! 1. 書き込み範囲のチェック（シンボリックリンク経由の書き込みは拒否）
+//! 1. 書き込み範囲のチェック（シンボリックリンク経由・読み取り専用ファイルへの書き込みは拒否）
 //! 2. アンカーの解決と `expected_hash` による楽観ロック
-//! 3. 元テキストの部分置換。改行コード（CRLF / LF）・BOM・インデントは元ファイルに合わせる
-//! 4. 置換後をメモリ上で再パースし、構文エラーが増えたら書き込まない
-//! 5. 同じフォルダの一時ファイルに書いてから置き換える
+//! 3. `new_code` 単体を構文チェックし（`#if` の対応も見る）、元テキストを部分置換する。
+//!    改行コード（CRLF / LF）・BOM・インデントは元ファイルに合わせ、複数行の文字列リテラルの中身は変えない
+//! 4. 置換後のファイルを再パースし、構文エラーや `#if` の不整合が増えたら書き込まない
+//! 5. 書き込みは 1 つずつ。直前にファイルが変わっていないか確かめ、同じフォルダの一時ファイルから置き換える
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use csharp_mcp_syntax::symbols::Symbol;
 
@@ -65,7 +69,7 @@ pub struct EditRequest {
 struct Change {
     range: Range<usize>,
     text: String,
-    /// 編集後のファイルで、結果のシンボルが始まるバイト位置（削除・using 追加では None）。
+    /// 結果のシンボルを探す位置（編集後のファイルで、ここから `text` の長さの範囲で最初に始まるシンボル）。
     focus: Option<usize>,
     /// 出力の補足（`added=...`、削除した行範囲など）。
     extra: Vec<String>,
@@ -100,8 +104,19 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     {
         return Err(format!("edit_symbol only edits .cs files: {}", req.path));
     }
+    // 大文字小文字だけ違うパスで置き換えるとファイル名が変わるので、ディスク上の実際の名前を使う。
+    let real = dunce::canonicalize(&path).map_err(|e| format!("cannot open {}: {e}", req.path))?;
 
-    let parsed = ctx.parse_file(&path)?;
+    let _writer = ctx.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let before = Stamp::of(&real).map_err(|e| format!("cannot open {}: {e}", req.path))?;
+    if before.readonly {
+        return Err(format!(
+            "{} is read-only (not checked out in version control?); the file was not changed",
+            req.path
+        ));
+    }
+
+    let parsed = ctx.parse_file(&real)?;
     if parsed.encoding != Encoding::Utf8 {
         return Err(format!(
             "{} is not valid UTF-8; edit_symbol only writes UTF-8 files (save it as UTF-8 first)",
@@ -112,6 +127,8 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     let text = std::str::from_utf8(src).expect("checked as UTF-8 above");
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let f = &parsed.symbols;
+    let defines = ctx.workspace.defines_for(&real);
+    let code_lf = code.map(normalize_code).unwrap_or_default();
 
     let change = if action == EditAction::AddUsings {
         if req.expected_hash != f.file_hash {
@@ -120,7 +137,7 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
                 parsed.display, req.expected_hash, f.file_hash
             ));
         }
-        add_usings(ctx, &path, text, &f.usings, code.unwrap_or_default(), nl)
+        add_usings(text, &f.usings, &code_lf, nl, &defines)
     } else {
         let anchor = req.anchor.as_deref().unwrap_or_default();
         let index = match resolve_anchor(f, anchor) {
@@ -147,52 +164,91 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
                 s.anchor()
             ));
         }
+        // `int a, b;` は名前ごとにシンボルがあるが、宣言は 1 つ。
+        let siblings: Vec<&Symbol> = f
+            .symbols
+            .iter()
+            .filter(|o| o.byte_range == s.byte_range && o.name != s.name)
+            .collect();
+        let several = |what: &str| {
+            format!(
+                "{} is declared together with {} in one statement (several names in one declaration); {what}",
+                s.name,
+                siblings
+                    .iter()
+                    .map(|o| o.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        if !siblings.is_empty() && action == EditAction::DeleteMember {
+            return Err(several(
+                "use replace_member with code that keeps the other names",
+            ));
+        }
+        if !siblings.is_empty()
+            && action == EditAction::ReplaceMember
+            && !siblings.iter().all(|o| mentions(&code_lf, &o.name))
+        {
+            return Err(several(
+                "new_code must keep the other names, or they would be lost",
+            ));
+        }
+
         let ind = Indent::of(text, s.byte_range.start);
+        let member_wrap = if s.depth == 0 {
+            Wrap::TopLevel
+        } else {
+            Wrap::Members
+        };
         match action {
-            EditAction::ReplaceMember => Change {
-                range: s.byte_range.clone(),
-                text: reindent(code.unwrap_or_default(), &ind.base, nl, false),
-                focus: Some(s.byte_range.start),
-                extra: vec![],
-            },
-            EditAction::ReplaceBody => {
-                replace_body(ctx, &path, src, s, code.unwrap_or_default(), &ind, nl)?
-            }
-            EditAction::InsertAfter => {
-                let pos = line_content_end(text, s.byte_range.end);
-                let sep = if needs_blank(s, code) {
-                    format!("{nl}{nl}")
+            EditAction::ReplaceMember => {
+                // 本体の中で閉じている #if は問題ないが、属性だけを囲む #if は宣言の外に #if が残る。
+                if directive_depth(&text[s.byte_range.clone()]) != (0, 0) {
+                    return Err(format!(
+                        "{} contains #if/#endif lines (e.g. an attribute wrapped in #if UNITY_EDITOR); use replace_body, or delete_member and insert the new code",
+                        s.anchor()
+                    ));
+                }
+                let strings = validate_code(&code_lf, member_wrap, &defines)?;
+                // 新しいコードがドキュメントコメントから始まるなら、古いドキュメントコメントも置き換える。
+                let with_doc = code_lf.trim_start().starts_with("///");
+                let start = if with_doc {
+                    doc_start(text, s.byte_range.start)
                 } else {
-                    nl.to_string()
+                    s.byte_range.start
                 };
                 Change {
+                    range: start..s.byte_range.end,
+                    text: reindent(&code_lf, &ind, nl, with_doc, &strings),
+                    focus: Some(start),
+                    extra: vec![],
+                }
+            }
+            EditAction::ReplaceBody => replace_body(src, s, &code_lf, &ind, nl, &defines)?,
+            EditAction::InsertAfter => {
+                let strings = validate_code(&code_lf, member_wrap, &defines)?;
+                let pos = line_content_end(text, s.byte_range.end);
+                let sep = separator(s, &code_lf, nl);
+                Change {
                     range: pos..pos,
-                    text: format!(
-                        "{sep}{}",
-                        reindent(code.unwrap_or_default(), &ind.base, nl, true)
-                    ),
-                    focus: Some(pos + sep.len() + ind.base.len()),
+                    text: format!("{sep}{}", reindent(&code_lf, &ind, nl, true, &strings)),
+                    focus: Some(pos + sep.len()),
                     extra: vec![],
                 }
             }
             EditAction::InsertBefore => {
-                let pos = doc_start(text, s.byte_range.start);
-                let sep = if needs_blank(s, code) {
-                    format!("{nl}{nl}")
-                } else {
-                    nl.to_string()
-                };
+                let strings = validate_code(&code_lf, member_wrap, &defines)?;
+                let pos = attached_start(text, &s.byte_range)?;
+                let sep = separator(s, &code_lf, nl);
                 Change {
                     range: pos..pos,
-                    text: format!(
-                        "{}{sep}",
-                        reindent(code.unwrap_or_default(), &ind.base, nl, true)
-                    ),
-                    focus: Some(pos + ind.base.len()),
+                    text: format!("{}{sep}", reindent(&code_lf, &ind, nl, true, &strings)),
+                    focus: Some(pos),
                     extra: vec![],
                 }
             }
-            EditAction::DeleteMember => delete_member(text, s),
+            EditAction::DeleteMember => delete_member(text, s)?,
             EditAction::AddUsings => unreachable!("handled above"),
         }
     };
@@ -203,13 +259,21 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     new_src.extend_from_slice(&src[change.range.end..]);
 
     if new_src != src {
-        check_syntax(ctx, &path, src, &new_src)?;
-        write_atomically(&path, &new_src)
+        check_file(src, &new_src, &defines)?;
+        // 読み込んでから今までの間に、エディターや Unity が保存していないか。
+        if Stamp::of(&real).ok().as_ref() != Some(&before) {
+            return Err(format!(
+                "conflict: {} was modified while editing; the file was not changed. Re-read it and retry",
+                parsed.display
+            ));
+        }
+        write_atomically(&real, &new_src)
             .map_err(|e| format!("failed to write {}: {e}", parsed.display))?;
+        ctx.cache.invalidate(&real);
         ctx.cache.invalidate(&path);
     }
 
-    let after = ctx.parse_file(&path)?;
+    let after = ctx.parse_file(&real)?;
     let mut cols = vec![
         "OK".to_string(),
         "edit_symbol".to_string(),
@@ -217,11 +281,12 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
         escape(&after.display),
     ];
     let focus = change.focus.and_then(|pos| {
+        let end = pos + change.text.len().max(1);
         after
             .symbols
             .symbols
             .iter()
-            .find(|s| s.byte_range.start == pos)
+            .find(|s| s.byte_range.start >= pos && s.byte_range.start < end)
     });
     if let Some(s) = focus {
         cols.push(format!("new_anchor={}", escape(&s.anchor())));
@@ -233,6 +298,49 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     }
     let refs: Vec<&str> = cols.iter().map(String::as_str).collect();
     Ok(row(&refs) + "\n")
+}
+
+/// 書き込み直前の変更検出に使う、ファイルの状態。
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    readonly: bool,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> std::io::Result<Self> {
+        let m = fs::metadata(path)?;
+        Ok(Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            readonly: m.permissions().readonly(),
+        })
+    }
+}
+
+/// `name` が識別子として `code` に現れるか。
+fn mentions(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(i, _)| {
+        let ok = |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        ok(code[..i].chars().next_back()) && ok(code[i + name.len()..].chars().next())
+    })
+}
+
+fn has_directive(text: &str) -> bool {
+    text.lines().any(|l| l.trim_start().starts_with('#'))
+}
+
+/// 改行を LF にそろえ、前後の空行を落とす。
+fn normalize_code(code: &str) -> String {
+    let lf = code.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = lf.lines().collect();
+    let first = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(0);
+    let last = lines
+        .iter()
+        .rposition(|l| !l.trim().is_empty())
+        .map_or(0, |i| i + 1);
+    lines[first..last.max(first)].join("\n")
 }
 
 /// 宣言のインデント。
@@ -256,6 +364,17 @@ impl Indent {
             base,
             unit: if tabs { "\t".into() } else { "    ".into() },
         }
+    }
+
+    fn deeper(&self) -> Indent {
+        Indent {
+            base: format!("{}{}", self.base, self.unit),
+            unit: self.unit.clone(),
+        }
+    }
+
+    fn tabs(&self) -> bool {
+        self.unit == "\t"
     }
 }
 
@@ -292,20 +411,81 @@ fn doc_start(text: &str, decl_start: usize) -> usize {
     start
 }
 
-/// 宣言かコードのどちらかが複数行なら、空行で区切る。
-fn needs_blank(s: &Symbol, code: Option<&str>) -> bool {
-    s.start_line != s.end_line || code.is_some_and(|c| c.trim().lines().count() > 1)
+/// `#if` / `#endif` の深さの変化と、途中の最小値（行頭の `#` だけを見る）。
+fn directive_depth(text: &str) -> (i32, i32) {
+    let (mut depth, mut min) = (0, 0);
+    for l in text.lines() {
+        let t = l.trim_start();
+        if let Some(rest) = t.strip_prefix('#') {
+            let word = rest.trim_start();
+            if word.starts_with("if") && !word.starts_with("ifdef") {
+                depth += 1;
+            } else if word.starts_with("endif") {
+                depth -= 1;
+                min = min.min(depth);
+            }
+        }
+    }
+    (depth, min)
 }
 
-/// コードの共通インデントを外し、`indent` を付け直して改行コードをそろえる。
-/// `indent_first` が false なら 1 行目には付けない（元の行頭の空白をそのまま使う場合）。
-fn reindent(code: &str, indent: &str, nl: &str, indent_first: bool) -> String {
-    let normalized = code.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<&str> = normalized.trim_matches('\n').lines().collect();
+/// 宣言に付いているもの（`///` コメントと、属性だけを囲む `#if`）を含めた開始位置。
+/// 宣言の範囲に対応する `#if` のない `#endif` があれば（`#if UNITY_EDITOR` で囲んだ属性）、
+/// 上にさかのぼってその `#if` の行から始める。
+fn attached_start(text: &str, decl: &Range<usize>) -> Result<usize, String> {
+    let start = doc_start(text, decl.start);
+    let mut need = -directive_depth(&text[start..decl.end]).1;
+    let mut s = start;
+    while need > 0 {
+        if s == 0 {
+            return Err(
+                "unbalanced #if/#endif around the declaration; edit the file manually".to_string(),
+            );
+        }
+        let prev = line_start(text, s - 1);
+        if let Some(rest) = text[prev..s].trim_start().strip_prefix('#') {
+            let word = rest.trim_start();
+            if word.starts_with("endif") {
+                need += 1;
+            } else if word.starts_with("if") {
+                need -= 1;
+            }
+        }
+        s = prev;
+    }
+    Ok(if s == start {
+        start
+    } else {
+        doc_start(text, s)
+    })
+}
+
+/// 宣言かコードのどちらかが複数行なら、空行で区切る。
+fn separator(s: &Symbol, code: &str, nl: &str) -> String {
+    if s.start_line != s.end_line || code.lines().count() > 1 {
+        format!("{nl}{nl}")
+    } else {
+        nl.to_string()
+    }
+}
+
+/// コードの共通インデントを外し、`ind` を付け直して改行コードをそろえる。
+/// - `indent_first` が false なら 1 行目には付けない（元の行頭の空白をそのまま使う場合）
+/// - `strings` の行（複数行の文字列リテラルの 2 行目以降）はそのまま残す
+/// - タブのファイルでは、相対インデントの空白 4 つをタブ 1 つにする
+fn reindent(
+    code: &str,
+    ind: &Indent,
+    nl: &str,
+    indent_first: bool,
+    strings: &HashSet<usize>,
+) -> String {
+    let lines: Vec<&str> = code.lines().collect();
     let common = lines
         .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
+        .enumerate()
+        .filter(|(i, l)| !strings.contains(i) && !l.trim().is_empty())
+        .map(|(_, l)| l.len() - l.trim_start_matches([' ', '\t']).len())
         .min()
         .unwrap_or(0);
     let mut out = String::new();
@@ -313,31 +493,142 @@ fn reindent(code: &str, indent: &str, nl: &str, indent_first: bool) -> String {
         if i > 0 {
             out.push_str(nl);
         }
-        let body = if l.trim().is_empty() {
-            ""
+        if strings.contains(&i) {
+            out.push_str(l);
+            continue;
+        }
+        if l.trim().is_empty() {
+            continue;
+        }
+        let rel = l.get(common..).unwrap_or(l.trim_start()).trim_end();
+        let body = rel.trim_start_matches([' ', '\t']);
+        let lead = &rel[..rel.len() - body.len()];
+        if i > 0 || indent_first {
+            out.push_str(&ind.base);
+        }
+        if ind.tabs() {
+            let spaces: usize = lead.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum();
+            out.push_str(&"\t".repeat(spaces / 4));
+            out.push_str(&" ".repeat(spaces % 4));
         } else {
-            l.get(common..).unwrap_or(l.trim_start()).trim_end()
-        };
-        if !body.is_empty() && (i > 0 || indent_first) {
-            out.push_str(indent);
+            out.push_str(lead);
         }
         out.push_str(body);
     }
     out
 }
 
+/// `new_code` を単体で構文チェックするときの包み方。
+#[derive(Clone, Copy)]
+enum Wrap {
+    /// ファイルのトップレベル（名前空間・型）
+    TopLevel,
+    /// 型のメンバー
+    Members,
+    /// メソッド本体の文
+    Statements,
+    /// `{ ... }` を含むメソッド本体
+    Block,
+    /// `{ ... }` を含む型の本体
+    TypeBody,
+    /// enum のメンバー
+    EnumMembers,
+    /// `{ ... }` を含む enum の本体
+    EnumBody,
+}
+
+/// `new_code` を単体でパースし、構文エラーと `#if` の不整合を調べる。
+/// 戻り値は、複数行の文字列リテラルの 2 行目以降にあたる行番号（0 始まり、インデントを変えない行）。
+fn validate_code(
+    code: &str,
+    wrap: Wrap,
+    defines: &HashSet<String>,
+) -> Result<HashSet<usize>, String> {
+    let (prefix, suffix) = match wrap {
+        Wrap::TopLevel => ("", ""),
+        Wrap::Members => ("class __Edit {\n", "\n}"),
+        Wrap::Statements => ("class __Edit { void __M() {\n", "\n} }"),
+        Wrap::Block => ("class __Edit { void __M()\n", "\n}"),
+        Wrap::TypeBody => ("class __Edit\n", ""),
+        Wrap::EnumMembers => ("enum __Edit {\n", "\n}"),
+        Wrap::EnumBody => ("enum __Edit\n", ""),
+    };
+    let offset = prefix.lines().count();
+    let wrapped = format!("{prefix}{code}{suffix}");
+    let masked = csharp_mcp_syntax::preprocessor::mask_inactive(wrapped.as_bytes(), defines);
+    if !masked.issues.is_empty() {
+        return Err(
+            "new_code has unbalanced #if/#endif directives; the file was not changed".to_string(),
+        );
+    }
+    let mut parser = csharp_mcp_syntax::new_parser();
+    let (tree, _) = csharp_mcp_syntax::parse(&mut parser, wrapped.as_bytes(), defines);
+    if let Some(&(row, _)) = error_locations(&tree).first() {
+        let line = row.saturating_sub(offset);
+        let excerpt = code.lines().nth(line).unwrap_or("").trim();
+        return Err(format!(
+            "new_code has a syntax error (line {} of new_code: `{}`); the file was not changed",
+            line + 1,
+            excerpt.chars().take(80).collect::<String>()
+        ));
+    }
+    let mut strings = HashSet::new();
+    let mut cursor = tree.walk();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        let multi_line_string = matches!(
+            node.kind(),
+            "verbatim_string_literal" | "raw_string_literal" | "interpolated_string_expression"
+        ) && node.end_position().row > node.start_position().row;
+        if multi_line_string {
+            for r in node.start_position().row + 1..=node.end_position().row {
+                if r >= offset {
+                    strings.insert(r - offset);
+                }
+            }
+            continue;
+        }
+        stack.extend(node.children(&mut cursor));
+    }
+    Ok(strings)
+}
+
+/// 構文エラーの位置（0 始まりの行, バイト位置）。tree-sitter は MISSING を隠しノードに入れることがあるので、
+/// 「エラーを含むが、子にはエラーを含まないノード」もエラーの位置として数える。
+fn error_locations(tree: &tree_sitter::Tree) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    if !tree.root_node().has_error() {
+        return out;
+    }
+    let mut cursor = tree.walk();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if !node.has_error() {
+            continue;
+        }
+        let children: Vec<_> = node.children(&mut cursor).collect();
+        let child_has_error = children.iter().any(|c| c.has_error());
+        if node.is_error() || node.is_missing() || !child_has_error {
+            out.push((node.start_position().row, node.start_byte()));
+        }
+        if !node.is_error() {
+            stack.extend(children.into_iter().filter(|c| c.has_error()));
+        }
+    }
+    out.sort();
+    out
+}
+
 fn replace_body(
-    ctx: &Context,
-    path: &Path,
     src: &[u8],
     s: &Symbol,
     code: &str,
     ind: &Indent,
     nl: &str,
+    defines: &HashSet<String>,
 ) -> Result<Change, String> {
-    let defines = ctx.workspace.defines_for(path);
     let mut parser = csharp_mcp_syntax::new_parser();
-    let (tree, _) = csharp_mcp_syntax::parse(&mut parser, src, &defines);
+    let (tree, _) = csharp_mcp_syntax::parse(&mut parser, src, defines);
     let node = find_node(tree.root_node(), &s.byte_range)
         .ok_or_else(|| format!("cannot locate {} in the syntax tree", s.anchor()))?;
     let body = node
@@ -355,10 +646,20 @@ fn replace_body(
             )
         })?;
     let trimmed = code.trim();
-    let text = if trimmed.starts_with('{') && trimmed.ends_with('}') {
-        reindent(code, &ind.base, nl, false)
+    let braced = trimmed.starts_with('{') && trimmed.ends_with('}');
+    let wrap = match (body.kind(), braced) {
+        ("block", false) => Wrap::Statements,
+        ("block", true) => Wrap::Block,
+        ("declaration_list", false) => Wrap::Members,
+        ("declaration_list", true) => Wrap::TypeBody,
+        (_, false) => Wrap::EnumMembers,
+        (_, true) => Wrap::EnumBody,
+    };
+    let strings = validate_code(code, wrap, defines)?;
+    let text = if braced {
+        reindent(code, ind, nl, false, &strings)
     } else {
-        let inner = reindent(code, &format!("{}{}", ind.base, ind.unit), nl, true);
+        let inner = reindent(code, &ind.deeper(), nl, true, &strings);
         format!("{{{nl}{inner}{nl}{}}}", ind.base)
     };
     Ok(Change {
@@ -385,7 +686,7 @@ fn find_node<'t>(
     }
 }
 
-fn delete_member(text: &str, s: &Symbol) -> Change {
+fn delete_member(text: &str, s: &Symbol) -> Result<Change, String> {
     let r = &s.byte_range;
     let ls = line_start(text, r.start);
     let own_start = text[ls..r.start].trim().is_empty();
@@ -393,15 +694,22 @@ fn delete_member(text: &str, s: &Symbol) -> Change {
     let own_end = rest.trim().is_empty() || rest.trim_start().starts_with("//");
     let removed = format!("removed=L{}-L{}", s.start_line, s.end_line);
     if !(own_start && own_end) {
-        return Change {
+        if has_directive(&text[r.clone()]) {
+            return Err("the declaration shares lines with other code and contains #if/#endif; edit the file manually".to_string());
+        }
+        return Ok(Change {
             range: r.clone(),
             text: String::new(),
             focus: None,
             extra: vec![removed],
-        };
+        });
     }
-    let mut start = doc_start(text, r.start);
+    // 属性だけを囲む #if ... #endif も一緒に消す。
+    let mut start = attached_start(text, r)?;
     let mut end = next_line_start(text, r.end);
+    if directive_depth(&text[start..end]).0 != 0 {
+        return Err("unbalanced #if/#endif in the declaration; edit the file manually".to_string());
+    }
     // 空行が二重にならないよう、前後どちらかの空行を 1 つ消す。
     let blank = |a: usize, b: usize| text[a..b].trim().is_empty();
     let prev_start = if start > 0 {
@@ -423,21 +731,20 @@ fn delete_member(text: &str, s: &Symbol) -> Change {
     } else if next_blank && (prev_text.ends_with('{') || prev_start.is_none()) {
         end = next_end;
     }
-    Change {
+    Ok(Change {
         range: start..end,
         text: String::new(),
         focus: None,
         extra: vec![removed],
-    }
+    })
 }
 
 fn add_usings(
-    ctx: &Context,
-    path: &Path,
     text: &str,
     existing: &[String],
     code: &str,
     nl: &str,
+    defines: &HashSet<String>,
 ) -> Change {
     let mut wanted: Vec<String> = Vec::new();
     for part in code.split([',', ';', '\n']) {
@@ -454,32 +761,29 @@ fn add_usings(
             wanted.push(name.to_string());
         }
     }
-    let added = if wanted.is_empty() {
-        "added=-".to_string()
-    } else {
-        format!("added={}", escape(&wanted.join(", ")))
-    };
     if wanted.is_empty() {
         return Change {
             range: 0..0,
             text: String::new(),
             focus: None,
-            extra: vec![added],
+            extra: vec!["added=-".to_string()],
         };
     }
+    let added = format!("added={}", escape(&wanted.join(", ")));
     let lines: String = wanted.iter().map(|w| format!("using {w};{nl}")).collect();
 
-    // 最後のトップレベル using の次の行に入れる。なければファイルの先頭（BOM の後）に、空行を付けて入れる。
-    let defines = ctx.workspace.defines_for(path);
+    // `#if` の外にある最後のトップレベル using の次の行に入れる。
+    // なければファイルの先頭（BOM の後）に、空行を付けて入れる。
     let mut parser = csharp_mcp_syntax::new_parser();
-    let (tree, _) = csharp_mcp_syntax::parse(&mut parser, text.as_bytes(), &defines);
+    let (tree, masked) = csharp_mcp_syntax::parse(&mut parser, text.as_bytes(), defines);
     let root = tree.root_node();
     let mut cursor = root.walk();
     let last_using = root
         .named_children(&mut cursor)
         .filter(|n| n.kind() == "using_directive")
+        .filter(|n| masked.condition_at(n.start_position().row).is_none())
         .last();
-    let (pos, text_to_insert) = match last_using {
+    let (pos, insert) = match last_using {
         Some(u) => (next_line_start(text, u.end_byte()), lines),
         None => {
             let bom = if text.starts_with('\u{feff}') { 3 } else { 0 };
@@ -487,54 +791,43 @@ fn add_usings(
         }
     };
     // 最終行に改行がないファイルで、最後の using の後ろに足す場合
-    let text_to_insert = if pos == text.len() && !text.ends_with('\n') {
-        format!("{nl}{text_to_insert}")
+    let insert = if pos == text.len() && !text.is_empty() && !text.ends_with('\n') {
+        format!("{nl}{insert}")
     } else {
-        text_to_insert
+        insert
     };
     Change {
         range: pos..pos,
-        text: text_to_insert,
+        text: insert,
         focus: None,
         extra: vec![added],
     }
 }
 
-/// ERROR / MISSING ノードの位置（1 始まりの行）。
-fn syntax_errors(ctx: &Context, path: &Path, src: &[u8]) -> Vec<usize> {
-    let defines = ctx.workspace.defines_for(path);
-    let mut parser = csharp_mcp_syntax::new_parser();
-    let (tree, _) = csharp_mcp_syntax::parse(&mut parser, src, &defines);
-    let mut lines = Vec::new();
-    let mut cursor = tree.walk();
-    let mut descend = true;
-    loop {
-        let node = cursor.node();
-        if descend {
-            if node.is_error() || node.is_missing() {
-                lines.push(node.start_position().row + 1);
-            }
-            if node.has_error() && cursor.goto_first_child() {
-                continue;
-            }
-        }
-        if cursor.goto_next_sibling() {
-            descend = true;
-        } else if cursor.goto_parent() {
-            descend = false;
-        } else {
-            break;
-        }
+/// 置換後のファイル全体を確かめる（新しいコード単体のチェックに加えて）。
+/// 構文エラーの数や `#if` の不整合が増えたら中断する。もともとあったエラーは問わない。
+fn check_file(old: &[u8], new: &[u8], defines: &HashSet<String>) -> Result<(), String> {
+    let issues = |src: &[u8]| {
+        csharp_mcp_syntax::preprocessor::mask_inactive(src, defines)
+            .issues
+            .len()
+    };
+    if issues(new) > issues(old) {
+        return Err(
+            "the edit would unbalance #if/#endif directives; the file was not changed".to_string(),
+        );
     }
-    lines
-}
-
-/// 構文エラーが増えたら中断する（もともとあったエラーは問わない）。
-fn check_syntax(ctx: &Context, path: &Path, old: &[u8], new: &[u8]) -> Result<(), String> {
-    let before = syntax_errors(ctx, path, old).len();
-    let after = syntax_errors(ctx, path, new);
-    if after.len() > before {
-        let near: Vec<String> = after.iter().take(3).map(|l| format!("L{l}")).collect();
+    let mut parser = csharp_mcp_syntax::new_parser();
+    let (old_tree, _) = csharp_mcp_syntax::parse(&mut parser, old, defines);
+    let (new_tree, _) = csharp_mcp_syntax::parse(&mut parser, new, defines);
+    let before = error_locations(&old_tree);
+    let after = error_locations(&new_tree);
+    if after.len() > before.len() || (before.is_empty() && !after.is_empty()) {
+        let near: Vec<String> = after
+            .iter()
+            .take(3)
+            .map(|(r, _)| format!("L{}", r + 1))
+            .collect();
         return Err(format!(
             "the edit would introduce a syntax error (near {}); the file was not changed",
             near.join(", ")
@@ -545,23 +838,51 @@ fn check_syntax(ctx: &Context, path: &Path, old: &[u8], new: &[u8]) -> Result<()
 
 /// 同じフォルダの一時ファイルに書いてから、元のファイルと置き換える。
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().unwrap_or(Path::new("."));
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = dir.join(format!(".{name}.{}.csharp-mcp.tmp", std::process::id()));
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let tmp: PathBuf = dir.join(format!(
+        ".{name}.{}-{}-{nanos}.csharp-mcp.tmp",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
+        // create_new: 既存のファイル（置かれたシンボリックリンクを含む）には書かない。
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
         if let Ok(meta) = fs::metadata(path) {
             fs::set_permissions(&tmp, meta.permissions())?;
         }
-        fs::rename(&tmp, path)
+        rename_with_retry(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// Windows ではウイルス対策やインデクサーが一瞬ファイルを開いていて置き換えに失敗することがあるので、少し待って再試行する。
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let tries = if cfg!(windows) { 5 } else { 1 };
+    let mut last = None;
+    for i in 0..tries {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        if i + 1 < tries {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    Err(last.expect("at least one try"))
 }
 
 #[cfg(test)]
@@ -971,5 +1292,224 @@ namespace Game
         .unwrap();
         let err = edit(&ctx, EditAction::ReplaceBody, "F", Some("return;")).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
+    }
+
+    fn setup_src(src: &str) -> (tempfile::TempDir, Context) {
+        // Unity プロジェクト扱いにして UNITY_EDITOR を立てる
+        let (d, _) = setup(&[("Assets/Player.cs", src)], false);
+        fs::create_dir_all(d.path().join("ProjectSettings")).unwrap();
+        fs::write(
+            d.path().join("ProjectSettings/ProjectVersion.txt"),
+            "m_EditorVersion: 2022.3.0f1\n",
+        )
+        .unwrap();
+        let guard = PathGuard::new(d.path(), &[PathBuf::from("Assets")], false).unwrap();
+        let workspace = Workspace::load(guard.root(), None);
+        (d, Context::new(guard, workspace))
+    }
+
+    const EDITOR_ATTR: &str = "class A
+{
+#if UNITY_EDITOR
+    [MenuItem(\"X\")]
+#endif
+    static void F() { }
+
+    void H() { }
+}
+";
+
+    #[test]
+    fn delete_takes_the_if_wrapper_of_an_attribute_with_it() {
+        let (d, ctx) = setup_src(EDITOR_ATTR);
+        edit(&ctx, EditAction::DeleteMember, "F", None).unwrap();
+        assert_eq!(
+            read(&d, "Assets/Player.cs"),
+            "class A\n{\n    void H() { }\n}\n"
+        );
+    }
+
+    #[test]
+    fn directive_breaking_edits_are_refused() {
+        let (d, ctx) = setup_src(EDITOR_ATTR);
+        let err = edit(
+            &ctx,
+            EditAction::ReplaceMember,
+            "F",
+            Some("static void F() { }"),
+        )
+        .unwrap_err();
+        assert!(err.contains("#if"), "{err}");
+        let err = edit(&ctx, EditAction::ReplaceBody, "H", Some("#endif\nreturn;")).unwrap_err();
+        assert!(err.contains("#if"), "{err}");
+        let err = edit(
+            &ctx,
+            EditAction::InsertAfter,
+            "H",
+            Some("#if X\nvoid Q() { }"),
+        )
+        .unwrap_err();
+        assert!(err.contains("#if"), "{err}");
+        assert_eq!(read(&d, "Assets/Player.cs"), EDITOR_ATTR);
+    }
+
+    #[test]
+    fn hidden_missing_tokens_count_as_syntax_errors() {
+        let src = "class A\n{\n    void F() { }\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        for bad in ["x = ;", "return x +;", "a(); {", "}"] {
+            let err = edit(&ctx, EditAction::ReplaceBody, "F", Some(bad)).unwrap_err();
+            assert!(err.contains("syntax error"), "{bad}: {err}");
+        }
+        assert_eq!(read(&d, "Assets/Player.cs"), src);
+    }
+
+    #[test]
+    fn brace_imbalance_is_refused_even_when_the_file_already_has_errors() {
+        // 末尾に余計な } があるファイル
+        let src = "class A\n{\n    void F() { }\n}\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        for bad in ["a(); {", "try {", "switch (x) { case 1:"] {
+            let err = edit(&ctx, EditAction::ReplaceBody, "F", Some(bad)).unwrap_err();
+            assert!(err.contains("syntax error"), "{bad}: {err}");
+        }
+        let err = edit(&ctx, EditAction::InsertAfter, "F", Some("void Q() {")).unwrap_err();
+        assert!(err.contains("syntax error"), "{err}");
+        assert_eq!(read(&d, "Assets/Player.cs"), src);
+    }
+
+    #[test]
+    fn multi_name_fields_cannot_be_deleted_or_replaced_by_one_name() {
+        let src = "class A\n{\n    int a, b;\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        let err = edit(&ctx, EditAction::DeleteMember, "a", None).unwrap_err();
+        assert!(err.contains("several"), "{err}");
+        let err = edit(&ctx, EditAction::ReplaceMember, "b", Some("int b = 3;")).unwrap_err();
+        assert!(err.contains("several"), "{err}");
+        assert_eq!(read(&d, "Assets/Player.cs"), src);
+    }
+
+    #[test]
+    fn concurrent_edits_to_one_file_are_all_kept() {
+        let methods: String = (0..8).map(|i| format!("    void M{i}() {{ }}\n")).collect();
+        let src = format!("class A\n{{\n{methods}}}\n");
+        let (d, ctx) = setup(&[("Assets/Player.cs", &src)], false);
+        let targets: Vec<(String, String)> = (0..8)
+            .map(|i| sym(&ctx, "Assets/Player.cs", &format!("M{i}")))
+            .collect();
+        std::thread::scope(|scope| {
+            for (i, (anchor, hash)) in targets.iter().enumerate() {
+                let ctx = &ctx;
+                scope.spawn(move || {
+                    let code = format!("Call{i}();");
+                    edit_symbol(
+                        ctx,
+                        &req(
+                            EditAction::ReplaceBody,
+                            Some(anchor.clone()),
+                            hash.clone(),
+                            Some(&code),
+                        ),
+                    )
+                    .unwrap();
+                });
+            }
+        });
+        let text = read(&d, "Assets/Player.cs");
+        for i in 0..8 {
+            assert!(text.contains(&format!("Call{i}();")), "{text}");
+        }
+        let leftovers: Vec<_> = fs::read_dir(d.path().join("Assets"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn add_usings_goes_after_unconditional_usings() {
+        let src =
+            "using UnityEngine;\n#if UNITY_EDITOR\nusing UnityEditor;\n#endif\n\nclass A { }\n";
+        let (d, ctx) = setup_src(src);
+        let fh = file_hash(&ctx, "Assets/Player.cs");
+        edit_symbol(
+            &ctx,
+            &req(EditAction::AddUsings, None, fh, Some("System.Linq")),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&d, "Assets/Player.cs"),
+            "using UnityEngine;\nusing System.Linq;\n#if UNITY_EDITOR\nusing UnityEditor;\n#endif\n\nclass A { }\n"
+        );
+    }
+
+    #[test]
+    fn multi_line_strings_are_not_reindented() {
+        let src = "class A\n{\n    void F() { }\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        edit(
+            &ctx,
+            EditAction::ReplaceBody,
+            "F",
+            Some("var s = @\"line1\n  line2  \nline3\";\nUse(s);"),
+        )
+        .unwrap();
+        assert!(
+            read(&d, "Assets/Player.cs")
+                .contains("        var s = @\"line1\n  line2  \nline3\";\n        Use(s);\n"),
+            "{}",
+            read(&d, "Assets/Player.cs")
+        );
+    }
+
+    #[test]
+    fn read_only_files_are_refused() {
+        let (d, ctx) = setup(&[("Assets/Player.cs", "class A { void F() { } }\n")], false);
+        let p = d.path().join("Assets/Player.cs");
+        let mut perm = fs::metadata(&p).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&p, perm).unwrap();
+        let err = edit(&ctx, EditAction::ReplaceBody, "F", Some("return;")).unwrap_err();
+        assert!(err.contains("read-only"), "{err}");
+        let mut perm = fs::metadata(&p).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        fs::set_permissions(&p, perm).unwrap();
+    }
+
+    #[test]
+    fn tabs_for_relative_indentation_and_doc_comments_in_new_code() {
+        let src = "class A\n{\n\tvoid F()\n\t{\n\t}\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        edit(&ctx, EditAction::ReplaceBody, "F", Some("if (a)\n    b();")).unwrap();
+        assert!(
+            read(&d, "Assets/Player.cs").contains("\t\tif (a)\n\t\t\tb();\n"),
+            "{:?}",
+            read(&d, "Assets/Player.cs")
+        );
+
+        let src = "class A\n{\n    /// <summary>Old.</summary>\n    void F() { }\n}\n";
+        let (d, ctx) = setup(&[("Assets/Player.cs", src)], false);
+        let out = edit(
+            &ctx,
+            EditAction::ReplaceMember,
+            "F",
+            Some("/// <summary>New.</summary>\n[Obsolete]\nvoid F() { }"),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&d, "Assets/Player.cs"),
+            "class A\n{\n    /// <summary>New.</summary>\n    [Obsolete]\n    void F() { }\n}\n"
+        );
+        assert!(out.contains("new_anchor=M:A.F()#"), "{out}");
+    }
+
+    #[test]
+    fn replace_member_allows_balanced_if_inside_the_body() {
+        let src = "class A\n{\n    void F()\n    {\n#if UNITY_EDITOR\n        a();\n#endif\n    }\n}\n";
+        let (d, ctx) = setup_src(src);
+        edit(&ctx, EditAction::ReplaceMember, "F", Some("void F() { b(); }")).unwrap();
+        assert_eq!(read(&d, "Assets/Player.cs"), "class A\n{\n    void F() { b(); }\n}\n");
     }
 }
