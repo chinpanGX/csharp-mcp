@@ -1,28 +1,61 @@
 # csharp-mcp
 
-Unity プロジェクトの C# コードを、AI コーディングエージェントが**速く・少ないトークンで**検索・理解・編集するための MCP サーバーです。
+Unity プロジェクトの C# コードを、AI コーディングエージェント（Claude Code など）が**速く・少ないトークンで**検索・理解・編集するための MCP サーバーです。
 
 - 対象: C# のみ / Unity プロジェクトのみ
 - 対応 OS: macOS / Windows
-- 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）、参照検索と診断（第2層）は C#（Roslyn）のワーカープロセス
+- 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）。参照検索と診断（第2層）は C#（Roslyn）のワーカーとして今後追加します
 
-> 開発中です（Phase 0: リスク検証）。まだ MCP サーバーとしては動きません。
+ファイルを丸ごと読ませる代わりに、「型とメンバーの一覧」→「必要なメンバーの本文だけ」→「メンバー単位の書き換え」と進めるので、エージェントが読むトークンを大きく減らせます。
+
+## できること（Phase 1）
+
+| ツール | 内容 |
+| :--- | :--- |
+| `search_symbols` | 型・メンバーを名前で探す（完全一致 → 前方一致 → 部分一致、`Assets/` 優先） |
+| `search_pattern` | 正規表現で行を探し、その行を含むメンバーも返す |
+| `get_outline` | ファイルやフォルダの型・メンバーの一覧（行番号・アンカー・1 行のシグネチャ） |
+| `get_symbol_body` | 指定したメンバーの本文だけを返す |
+| `edit_symbol` | メンバー単位の書き換え（本文の置き換え・挿入・削除・using 追加）。改行コード・BOM・インデントを保ち、構文エラーになる編集は書き込まない |
+
+`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。参照検索（`find_references`）とコンパイル診断（`get_diagnostics`）は Phase 2 で追加予定です。
+
+## はじめかた
+
+```sh
+# Rust（https://rustup.rs）を入れてから
+cargo install --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
+
+# Unity プロジェクトのフォルダで Claude Code に登録
+cd /path/to/YourUnityProject
+claude mcp add csharp-mcp -- csharp-mcp
+```
+
+詳しくは次のドキュメントを見てください。
+
+- [インストールと登録](docs/getting-started.md)
+- [ツールリファレンス](docs/tools.md)
+- [Unity で使うときの注意とトラブルシューティング](docs/unity.md)
 
 ## リポジトリ構成
 
 | パス | 内容 |
 | :--- | :--- |
-| `crates/csharp-mcp` | MCP サーバー本体（Phase 1 で実装） |
-| `crates/csharp-mcp-syntax` | 第1層: `#if` 処理と tree-sitter パース |
-| `crates/parse-survey` | Phase 0 検証ツール（コーパスの構文エラー率と速度を測る） |
-| `docs/` | 検証結果などのメモ |
+| `crates/csharp-mcp` | MCP サーバー本体 |
+| `crates/csharp-mcp-syntax` | 第1層: `#if` 処理、tree-sitter パース、シンボル抽出とアンカー ID |
+| `crates/parse-survey` | 検証ツール（コーパスの構文エラー率と速度を測る） |
+| `spikes/RoslynUnityProbe` | 検証ツール（Roslyn で Unity の csproj を読む） |
+| `docs/` | 利用者向けドキュメントと検証結果 |
 
 ## 開発
 
 ```sh
-cargo test
+cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
+cargo test --all
 ```
+
+進め方とルールは [CLAUDE.md](CLAUDE.md) にあります。
 
 ## License
 
