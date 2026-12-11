@@ -118,7 +118,7 @@ public class ReferenceFinderTests : IDisposable
 
         var (line, _) = _p.Locate(Sample.PlayerPath, "new Enemy()");
         var atNew = r.References.Where(x => x.Path == Sample.PlayerPath && x.Line == line).ToList();
-        Assert.Single(atNew);
+        Assert.Equal("call", Assert.Single(atNew).Kind);
     }
 
     [Fact]

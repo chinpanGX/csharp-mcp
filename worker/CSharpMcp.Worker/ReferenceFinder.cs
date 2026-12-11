@@ -64,7 +64,8 @@ internal static class ReferenceFinder
         var symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, ct)
             ?? throw new RpcException(RpcException.RequestFailed, $"no symbol at {path}:{line}:{column}");
 
-        var results = new HashSet<ReferenceItem>();
+        // 同じ位置は 1 件にまとめる（例: new Enemy() は型の参照でもコンストラクタの呼び出しでもある）。
+        var results = new Dictionary<(string Path, int Line, int Column), string>();
         void Add(Location location, string k)
         {
             if (!location.IsInSource || WorkspaceHost.RelativePath(root, location.SourceTree?.FilePath) is not { } rel)
@@ -72,7 +73,11 @@ internal static class ReferenceFinder
                 return; // ソースジェネレーターの出力などは返さない
             }
             var start = location.GetLineSpan().StartLinePosition;
-            results.Add(new ReferenceItem(rel, start.Line + 1, start.Character + 1, k));
+            var key = (rel, start.Line + 1, start.Character + 1);
+            if (!results.TryGetValue(key, out var existing) || Priority(k) < Priority(existing))
+            {
+                results[key] = k;
+            }
         }
         bool Wanted(string k) => kind switch
         {
@@ -128,21 +133,40 @@ internal static class ReferenceFinder
         }
 
         var sorted = results
+            .Select(kv => new ReferenceItem(kv.Key.Path, kv.Key.Line, kv.Key.Column, kv.Value))
             .OrderBy(r => r.Path, StringComparer.Ordinal)
             .ThenBy(r => r.Line)
             .ThenBy(r => r.Column)
-            .ThenBy(r => r.Kind, StringComparer.Ordinal)
             .ToList();
         return new FindReferencesResult(Summarize(symbol), sorted);
     }
 
+    /// <summary>同じ位置に複数の種類があるとき、小さいほうを残す。</summary>
+    static int Priority(string kind) => kind switch
+    {
+        "def" => 0,
+        "impl" => 1,
+        "write" => 2,
+        "call" => 3,
+        "read" => 4,
+        _ => 5,
+    };
+
     /// <summary>
-    /// 参照を返すシンボルの集まり。型ならその型だけ（コンストラクタは型の参照と同じ位置に出るので含めない）。
+    /// 参照を返すシンボルの集まり。型ならその型とコンストラクタ（new の位置はコンストラクタの参照として返るため）。
     /// メンバーなら、それ自身、オーバーライド元・実装しているインターフェースのメンバー、実装・オーバーライド先。
     /// </summary>
     static async Task<HashSet<ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
     {
         var set = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { symbol.OriginalDefinition };
+        if (symbol is INamedTypeSymbol type)
+        {
+            foreach (var ctor in type.OriginalDefinition.Constructors)
+            {
+                set.Add(ctor);
+            }
+            return set;
+        }
         if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol))
         {
             return set;
