@@ -153,6 +153,8 @@ public sealed class WorkspaceHost
                 {
                     return path;
                 }
+                // リンクの大きさと日時は、リンク先のものではない
+                file = (FileInfo?)file.ResolveLinkTarget(returnFinalTarget: true) ?? file;
                 return file.Exists ? $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : path;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
