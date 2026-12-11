@@ -161,6 +161,21 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
+    public void NewFileGoesToTheProjectOfItsAsmdef()
+    {
+        _p.Write("Assets/Core/Game.Core.asmdef", """{ "name": "Game.Core", "references": [] }""");
+        _p.Write("Assets/Core/Sub/Armor.cs", "namespace Game.Core { public class Armor {} }");
+        _p.Write("Assets/Loose.cs", "public class Loose {}");
+
+        _host.FilesChanged(["Assets/Core/Sub/Armor.cs", "Assets/Loose.cs"]);
+
+        string ProjectOf(string name) => _host.Solution!.Projects
+            .Single(p => p.Documents.Any(d => d.Name == name)).Name;
+        Assert.Equal("Game.Core", ProjectOf("Armor.cs"));
+        Assert.Equal("Assembly-CSharp", ProjectOf("Loose.cs"));
+    }
+
+    [Fact]
     public async Task DeletedFilesAreRemoved()
     {
         File.Delete(Path.Combine(_p.Root, Sample.PlayerPath));

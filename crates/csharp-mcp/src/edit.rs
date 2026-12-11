@@ -271,6 +271,7 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
             .map_err(|e| format!("failed to write {}: {e}", parsed.display))?;
         ctx.cache.invalidate(&real);
         ctx.cache.invalidate(&path);
+        ctx.record_write(&real, &new_src);
     }
 
     let after = ctx.parse_file(&real)?;

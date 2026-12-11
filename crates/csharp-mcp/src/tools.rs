@@ -21,6 +21,18 @@ pub struct Context {
     pub write_lock: std::sync::Mutex<()>,
     /// 第2層のワーカー。なければ第1層だけで答える。
     pub worker: Option<crate::worker::WorkerClient>,
+    /// edit_symbol が書いたファイルと内容のハッシュ。直後の監視の通知（自分の書き込み）を無視するため。
+    recent_writes: std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, std::time::Instant)>>,
+}
+
+/// 自分の書き込みとみなす時間。
+const OWN_WRITE_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
 }
 
 impl Context {
@@ -31,7 +43,32 @@ impl Context {
             cache: FileCache::default(),
             write_lock: std::sync::Mutex::new(()),
             worker: None,
+            recent_writes: Default::default(),
         }
+    }
+
+    /// edit_symbol が `path` に `bytes` を書いたことを覚える。
+    pub fn record_write(&self, path: &Path, bytes: &[u8]) {
+        let mut w = self.recent_writes.lock().unwrap_or_else(|e| e.into_inner());
+        w.retain(|_, (_, at)| at.elapsed() < OWN_WRITE_WINDOW);
+        w.insert(
+            path.to_path_buf(),
+            (content_hash(bytes), std::time::Instant::now()),
+        );
+    }
+
+    /// `path` の今の内容が、直前に edit_symbol が書いたものと同じなら true（一度だけ）。
+    pub fn is_own_write(&self, path: &Path) -> bool {
+        let entry = self
+            .recent_writes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
+        let Some((hash, at)) = entry else {
+            return false;
+        };
+        at.elapsed() < OWN_WRITE_WINDOW
+            && std::fs::read(path).is_ok_and(|b| content_hash(&b) == hash)
     }
 }
 

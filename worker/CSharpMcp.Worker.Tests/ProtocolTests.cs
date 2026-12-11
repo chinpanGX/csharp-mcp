@@ -173,6 +173,33 @@ public class ProtocolTests
     }
 
     [Fact]
+    public async Task ReloadReadsRegeneratedProjects()
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject { ["root"] = p.Root },
+        }.ToJsonString());
+        await output.ReadUntilAsync(m => State(m) == "ready");
+
+        // Unity が csproj を作り直して、プロジェクトが 1 つ増えた
+        p.Write("Assets/Tools/Tool.cs", "public class Tool {}");
+        p.Csproj("Tools", ["Assets/Tools/Tool.cs"]);
+        input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
+
+        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        var ready = await output.ReadUntilAsync(m => State(m) is not null);
+        Assert.Equal("ready", State(ready));
+        Assert.Equal(3, (int?)ready["params"]?["projects"]);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task UnknownMethodIsAnError()
     {
         var (_, input, output, run) = Start();

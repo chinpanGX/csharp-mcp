@@ -20,6 +20,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     readonly SemaphoreSlim _writeLock = new(1, 1);
     readonly WorkspaceHost _host = new();
     readonly CancellationTokenSource _stopping = new();
+    string? _root;
 
     public async Task RunAsync()
     {
@@ -68,6 +69,31 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
 
     void HandleNotification(string method, JsonObject parameters)
     {
+        if (method == "reload")
+        {
+            // csproj や asmdef が変わった（Unity が作り直した）、または監視が取りこぼした。読み直す。
+            var root = Volatile.Read(ref _root);
+            if (root is null)
+            {
+                return;
+            }
+            _host.Enqueue(() =>
+            {
+                WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, [])).GetAwaiter().GetResult();
+                LoadStatus status;
+                try
+                {
+                    status = _host.Load(root);
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine($"csharp-mcp-worker: reload failed: {e}");
+                    status = new LoadStatus("failed", 0, 0, 0, [], $"{e.GetType().Name}: {e.Message}");
+                }
+                WriteStatusAsync(status).GetAwaiter().GetResult();
+            }, "reload");
+            return;
+        }
         if (method != "filesChanged")
         {
             return;
@@ -122,6 +148,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         {
             throw new RpcException(RpcException.InvalidParams, $"root does not exist: {root}");
         }
+        Volatile.Write(ref _root, root);
         // 読み込みは裏で進める（初回コンパイルは数秒かかる）。状態は status 通知で知らせる。
         _ = Task.Run(async () =>
         {

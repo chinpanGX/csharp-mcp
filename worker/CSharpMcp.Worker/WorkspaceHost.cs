@@ -238,8 +238,7 @@ public sealed class WorkspaceHost
                     }
                     else if (exists && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                     {
-                        var project = solution.Projects.FirstOrDefault(p => p.Name == "Assembly-CSharp")
-                            ?? solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault();
+                        var project = ProjectForNewFile(solution, state.Root, full);
                         if (project is not null)
                         {
                             solution = solution.AddDocument(CreateDocument(project.Id, full));
@@ -262,7 +261,14 @@ public sealed class WorkspaceHost
     /// ファイルの変更を、受け取った順に裏で反映する。<see cref="FindReferencesAsync"/> は、
     /// それより前に受け取った変更が反映されるのを待ってから答える。
     /// </summary>
-    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths)
+    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths) =>
+        Enqueue(() => FilesChanged(relativePaths), "filesChanged");
+
+    /// <summary>
+    /// 変更を受け取った順に裏で行う（ファイルの変更や読み直し）。
+    /// <see cref="FindReferencesAsync"/> は、それより前に受け取った変更が終わるのを待ってから答える。
+    /// </summary>
+    public void Enqueue(Action change, string name)
     {
         lock (_changesGate)
         {
@@ -271,11 +277,11 @@ public sealed class WorkspaceHost
                 {
                     try
                     {
-                        FilesChanged(relativePaths);
+                        change();
                     }
                     catch (Exception e)
                     {
-                        Console.Error.WriteLine($"csharp-mcp-worker: filesChanged failed: {e}");
+                        Console.Error.WriteLine($"csharp-mcp-worker: {name} failed: {e}");
                     }
                 },
                 CancellationToken.None,
@@ -283,6 +289,55 @@ public sealed class WorkspaceHost
                 TaskScheduler.Default);
         }
     }
+
+    /// <summary>
+    /// どのプロジェクトにも入っていない新しい .cs の入れ先（Unity が csproj を作り直すまでの暫定）。
+    /// 親フォルダをたどって最初に見つかった .asmdef の name のプロジェクト。なければ
+    /// Editor フォルダの中なら Assembly-CSharp-Editor、それ以外は Assembly-CSharp（なければ最初のプロジェクト）。
+    /// </summary>
+    internal static Project? ProjectForNewFile(Solution solution, string root, string fullPath)
+    {
+        Project? Named(string name) =>
+            solution.Projects.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        for (var dir = Path.GetDirectoryName(fullPath); dir is not null && dir.Length >= root.Length; dir = Path.GetDirectoryName(dir))
+        {
+            foreach (var asmdef in Directory.EnumerateFiles(dir, "*.asmdef"))
+            {
+                if (AsmdefName(asmdef) is { } name && Named(name) is { } project)
+                {
+                    return project;
+                }
+            }
+            if (string.Equals(dir, root, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+        var rel = RelativePath(root, fullPath) ?? "";
+        var inEditor = rel.Split('/').Contains("Editor", StringComparer.OrdinalIgnoreCase);
+        return (inEditor ? Named("Assembly-CSharp-Editor") : null)
+            ?? Named("Assembly-CSharp")
+            ?? solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault();
+    }
+
+    static string? AsmdefName(string path)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == System.Text.Json.JsonValueKind.String
+                ? n.GetString()
+                : null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>読み込んだときのルート。まだなら null。</summary>
+    public string? LoadedRoot => Volatile.Read(ref _state)?.Root;
 
     internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
 

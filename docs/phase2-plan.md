@@ -36,6 +36,7 @@ MCP を使わないのは、内部の通信に初期化の手順やツール一�
 {"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":15,"documents":556,"unresolvedReferences":0,"warnings":[]}}
 // Rust → ワーカー（通知: ファイルが変わった / 終了）
 {"jsonrpc":"2.0","method":"filesChanged","params":{"paths":["Assets/A.cs"]}}
+{"jsonrpc":"2.0","method":"reload"}   // csproj / asmdef が変わった、または監視が取りこぼした
 {"jsonrpc":"2.0","method":"exit"}
 ```
 
