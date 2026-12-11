@@ -150,20 +150,23 @@ sealed class FakeUnityProject : IDisposable
         }
     }
 
-    static string BuildEngineDll()
+    static string BuildEngineDll() => BuildDll("UnityEngine", EngineSource);
+
+    /// <summary>ソースから DLL を作り、そのパスを返す。</summary>
+    public static string BuildDll(string name, string source, params string[] references)
     {
-        var dir = Directory.CreateTempSubdirectory("csharp-mcp-engine-").FullName;
-        var path = Path.Combine(dir, "UnityEngine.dll");
+        var dir = Directory.CreateTempSubdirectory("csharp-mcp-dll-").FullName;
+        var path = Path.Combine(dir, name + ".dll");
         var compilation = CSharpCompilation.Create(
-            "UnityEngine",
-            [CSharpSyntaxTree.ParseText(EngineSource)],
-            RuntimeDlls.Select(p => MetadataReference.CreateFromFile(p)),
+            name,
+            [CSharpSyntaxTree.ParseText(source)],
+            RuntimeDlls.Concat(references).Select(p => MetadataReference.CreateFromFile(p)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var result = compilation.Emit(path);
         if (!result.Success)
         {
             throw new InvalidOperationException(
-                "failed to build the UnityEngine stub: " + string.Join("; ", result.Diagnostics));
+                $"failed to build {name}.dll: " + string.Join("; ", result.Diagnostics));
         }
         return path;
     }
