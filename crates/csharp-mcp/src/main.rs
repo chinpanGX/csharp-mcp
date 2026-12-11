@@ -9,6 +9,7 @@ mod paths;
 mod search;
 mod server;
 mod tools;
+mod worker;
 mod workspace;
 
 use std::process::ExitCode;
@@ -19,6 +20,50 @@ use crate::cli::Command;
 use crate::paths::PathGuard;
 use crate::tools::Context;
 use crate::workspace::Workspace;
+
+/// 第2層のワーカーを探して起動し、読み込みを始めさせる。見つからなければ第1層だけで動く。
+fn start_worker(opts: &cli::Options, root: &std::path::Path) -> Option<worker::WorkerClient> {
+    let exe = std::env::current_exe().ok();
+    let path = worker::find_worker(
+        opts.worker.as_deref(),
+        std::env::var_os("CSHARP_MCP_WORKER"),
+        exe.as_deref().and_then(std::path::Path::parent),
+    );
+    let Some(path) = path else {
+        eprintln!("csharp-mcp: no C# worker found; semantic tools are disabled");
+        return None;
+    };
+    let client = match worker::WorkerClient::spawn(&path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!(
+                "csharp-mcp: cannot start worker {}: {e}; semantic tools are disabled",
+                path.display()
+            );
+            return None;
+        }
+    };
+    let mut states = client.subscribe();
+    tokio::spawn(async move {
+        while states.changed().await.is_ok() {
+            let state = states.borrow_and_update().clone();
+            eprintln!("csharp-mcp: worker state: {state:?}");
+        }
+    });
+    let init = client.clone();
+    let params = serde_json::json!({ "root": root.to_string_lossy(), "clientVersion": env!("CARGO_PKG_VERSION") });
+    tokio::spawn(async move {
+        let timeout = std::time::Duration::from_secs(30);
+        match init.request("initialize", params, timeout).await {
+            Ok(v) => eprintln!("csharp-mcp: worker initialized: {v}"),
+            Err(e) => {
+                eprintln!("csharp-mcp: worker initialize failed: {e:?}");
+                init.fail(format!("initialize failed: {e:?}"));
+            }
+        }
+    });
+    Some(client)
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -57,6 +102,7 @@ async fn main() -> ExitCode {
         eprintln!("csharp-mcp: warning: {w}");
     }
 
+    let worker = start_worker(&opts, guard.root());
     let server = server::Server::new(Context::new(guard, workspace));
     // 検索用のキャッシュを裏で作る（MCP の応答は待たせない）。
     let ctx = server.context();
@@ -82,6 +128,9 @@ async fn main() -> ExitCode {
             1
         }
     };
+    if let Some(w) = &worker {
+        w.shutdown(std::time::Duration::from_secs(2)).await;
+    }
     // 裏のキャッシュ作成が終わるのを待たずに終了する（ランタイムの破棄は blocking タスクを待つため）。
     std::process::exit(code)
 }
