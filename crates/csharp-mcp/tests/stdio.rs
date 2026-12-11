@@ -129,8 +129,14 @@ fn initialize_list_and_call_tools() {
     );
     let refs = recv();
     let refs = refs["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(refs.starts_with("[STATUS:LOADING_FALLBACK layer=1"), "{refs}");
-    assert!(refs.contains("Assets/Hello.cs:1 | M:Demo.Hello.Say()#"), "{refs}");
+    assert!(
+        refs.starts_with("[STATUS:LOADING_FALLBACK layer=1"),
+        "{refs}"
+    );
+    assert!(
+        refs.contains("Assets/Hello.cs:1 | M:Demo.Hello.Say()#"),
+        "{refs}"
+    );
 
     send(
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{

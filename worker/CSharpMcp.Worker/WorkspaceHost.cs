@@ -104,7 +104,17 @@ public sealed class WorkspaceHost
                         missingReferences.Add(hint);
                         continue;
                     }
-                    r = MetadataReference.CreateFromFile(hint);
+                    try
+                    {
+                        r = MetadataReference.CreateFromFile(hint);
+                        // メタデータを今読んで、壊れた DLL やネイティブ DLL をここで弾く
+                        ((PortableExecutableReference)r).GetMetadata();
+                    }
+                    catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException)
+                    {
+                        missingReferences.Add(hint);
+                        continue;
+                    }
                     references[hint] = r;
                 }
                 metadata.Add(r);
