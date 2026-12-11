@@ -15,7 +15,7 @@ public class ProtocolTests
 
         public void Send(string line) => _lines.Writer.TryWrite(line);
 
-        public void Close() => _lines.Writer.TryWrite(null);
+        public void EndInput() => _lines.Writer.TryWrite(null);
 
         public override async Task<string?> ReadLineAsync() => await _lines.Reader.ReadAsync();
     }
@@ -168,7 +168,7 @@ public class ProtocolTests
         Assert.Contains("def", kinds);
         Assert.Contains("write", kinds);
         Assert.Contains("read", kinds);
-        input.Close();
+        input.EndInput();
         await run.WaitAsync(Timeout);
     }
 
@@ -183,7 +183,7 @@ public class ProtocolTests
         Assert.Equal(7, (int?)res["id"]);
         Assert.Equal(-32601, (int?)res["error"]?["code"]);
         Assert.Null(res["result"]);
-        input.Close();
+        input.EndInput();
         await run.WaitAsync(Timeout);
     }
 
@@ -196,7 +196,7 @@ public class ProtocolTests
         var res = await output.ReadAsync();
 
         Assert.Equal(RpcException.NotReady, (int?)res["error"]?["code"]);
-        input.Close();
+        input.EndInput();
         await run.WaitAsync(Timeout);
     }
 
@@ -213,7 +213,7 @@ public class ProtocolTests
         Assert.Equal(-32700, (int?)parseError["error"]?["code"]);
         var next = await output.ReadAsync();
         Assert.Equal(9, (int?)next["id"]); // 通知には応答しない
-        input.Close();
+        input.EndInput();
         await run.WaitAsync(Timeout);
     }
 
@@ -221,7 +221,7 @@ public class ProtocolTests
     public async Task EndOfInputStopsTheLoop()
     {
         var (_, input, _, run) = Start();
-        input.Close();
+        input.EndInput();
         await run.WaitAsync(Timeout);
     }
 }

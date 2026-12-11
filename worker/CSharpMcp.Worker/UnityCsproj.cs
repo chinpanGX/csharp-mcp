@@ -71,7 +71,12 @@ internal sealed class DirectoryAnalyzerLoader : IAnalyzerAssemblyLoader
     {
         AssemblyLoadContext.Default.Resolving += (context, name) =>
         {
-            foreach (var dir in _directories)
+            string[] directories;
+            lock (_directories)
+            {
+                directories = [.. _directories];
+            }
+            foreach (var dir in directories)
             {
                 var candidate = Path.Combine(dir, name.Name + ".dll");
                 if (File.Exists(candidate)) return context.LoadFromAssemblyPath(candidate);
@@ -82,7 +87,13 @@ internal sealed class DirectoryAnalyzerLoader : IAnalyzerAssemblyLoader
 
     public void AddDependencyLocation(string fullPath)
     {
-        if (Path.GetDirectoryName(fullPath) is { } dir) _directories.Add(dir);
+        if (Path.GetDirectoryName(fullPath) is { } dir)
+        {
+            lock (_directories)
+            {
+                _directories.Add(dir);
+            }
+        }
     }
 
     public Assembly LoadFromPath(string fullPath)

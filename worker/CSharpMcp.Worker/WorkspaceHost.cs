@@ -27,14 +27,16 @@ public sealed class WorkspaceHost
 
     static readonly DirectoryAnalyzerLoader s_analyzerLoader = new();
 
+    /// <summary>ワークスペースとルート。いっしょに差し替える。</summary>
+    sealed record State(AdhocWorkspace Workspace, string Root);
+
     readonly object _writeGate = new();
-    AdhocWorkspace? _workspace;
-    string _root = "";
+    readonly object _changesGate = new();
+    State? _state;
+    Task _changes = Task.CompletedTask;
 
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
-    public Solution? Solution => Volatile.Read(ref _workspace)?.CurrentSolution;
-
-    public string Root => Volatile.Read(ref _root);
+    public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
 
     /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
     public LoadStatus Load(string root)
@@ -43,10 +45,8 @@ public sealed class WorkspaceHost
         {
             root = Path.GetFullPath(root);
             var (workspace, status) = Build(root);
-            var old = _workspace;
-            Volatile.Write(ref _root, root);
-            Volatile.Write(ref _workspace, workspace);
-            old?.Dispose();
+            // 古いワークスペースは、まだ使っている要求があるかもしれないので Dispose しない（GC に任せる）。
+            Volatile.Write(ref _state, workspace is null ? null : new State(workspace, root));
             return status;
         }
     }
@@ -207,15 +207,15 @@ public sealed class WorkspaceHost
     {
         lock (_writeGate)
         {
-            var workspace = _workspace;
-            if (workspace is null)
+            if (_state is not { } state)
             {
                 return;
             }
+            var workspace = state.Workspace;
             var solution = workspace.CurrentSolution;
             foreach (var rel in relativePaths)
             {
-                var full = FullPath(rel);
+                var full = FullPath(state.Root, rel);
                 var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
                 var exists = File.Exists(full);
                 try
@@ -248,7 +248,33 @@ public sealed class WorkspaceHost
         }
     }
 
-    internal string FullPath(string relativePath) => Path.GetFullPath(Path.Combine(Root, relativePath));
+    /// <summary>
+    /// ファイルの変更を、受け取った順に裏で反映する。<see cref="FindReferencesAsync"/> は、
+    /// それより前に受け取った変更が反映されるのを待ってから答える。
+    /// </summary>
+    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths)
+    {
+        lock (_changesGate)
+        {
+            _changes = _changes.ContinueWith(
+                _ =>
+                {
+                    try
+                    {
+                        FilesChanged(relativePaths);
+                    }
+                    catch (Exception e)
+                    {
+                        Console.Error.WriteLine($"csharp-mcp-worker: filesChanged failed: {e}");
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+    }
+
+    internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
 
     internal static IEnumerable<Document> FindDocuments(Solution solution, string fullPath) =>
         solution.Projects
@@ -256,13 +282,13 @@ public sealed class WorkspaceHost
             .Where(d => string.Equals(d.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>ルートからの相対パス（区切りは /）。ルートの外なら null。</summary>
-    internal string? RelativePath(string? fullPath)
+    internal static string? RelativePath(string root, string? fullPath)
     {
         if (string.IsNullOrEmpty(fullPath) || !Path.IsPathRooted(fullPath))
         {
             return null;
         }
-        var rel = Path.GetRelativePath(Root, fullPath);
+        var rel = Path.GetRelativePath(root, fullPath);
         if (rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(rel))
         {
             return null;
@@ -270,9 +296,16 @@ public sealed class WorkspaceHost
         return rel.Replace('\\', '/');
     }
 
-    public Task<FindReferencesResult> FindReferencesAsync(string path, int line, int column, string kind, CancellationToken ct)
+    public async Task<FindReferencesResult> FindReferencesAsync(string path, int line, int column, string kind, CancellationToken ct)
     {
-        var solution = Solution ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
-        return ReferenceFinder.FindAsync(this, solution, path, line, column, kind, ct);
+        Task changes;
+        lock (_changesGate)
+        {
+            changes = _changes;
+        }
+        await changes.WaitAsync(ct);
+        var state = Volatile.Read(ref _state)
+            ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
+        return await ReferenceFinder.FindAsync(state.Root, state.Workspace.CurrentSolution, path, line, column, kind, ct);
     }
 }

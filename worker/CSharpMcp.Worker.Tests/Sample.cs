@@ -5,6 +5,19 @@ static class Sample
 {
     public const string HealthPath = "Assets/Core/Health.cs";
     public const string PlayerPath = "Assets/Player.cs";
+    public const string EnemyPath = "Assets/Core/Enemy.cs";
+
+    public const string Enemy = """
+        namespace Game.Core
+        {
+            public class Enemy : IDamageable
+            {
+                public Enemy() {}
+
+                public void TakeDamage(int amount) {}
+            }
+        }
+        """;
 
     public const string Health = """
         namespace Game.Core
@@ -34,6 +47,7 @@ static class Sample
         {
             [SerializeField] private int speed;
             public Health health;
+            public Enemy enemy;
             private int frames;
 
         #if UNITY_EDITOR
@@ -44,6 +58,9 @@ static class Sample
             {
                 frames++;
                 health.TakeDamage(speed);
+                enemy.TakeDamage(1);
+                enemy = new Enemy();
+                System.Action<int> hit = health.TakeDamage;
                 var hp = health.Current;
                 EditorOnly = hp > 0;
             }
@@ -55,7 +72,8 @@ static class Sample
         var p = new FakeUnityProject();
         p.Write(HealthPath, Health);
         p.Write(PlayerPath, Player);
-        p.Csproj("Game.Core", [HealthPath]);
+        p.Write(EnemyPath, Enemy);
+        p.Csproj("Game.Core", [HealthPath, EnemyPath]);
         p.Csproj("Assembly-CSharp", [PlayerPath], projectReferences: ["Game.Core"]);
         return p;
     }

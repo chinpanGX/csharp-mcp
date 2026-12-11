@@ -76,18 +76,9 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             .Select(p => p is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
             .OfType<string>()
             .ToList();
-        // 書き込みは単一ライター（WorkspaceHost の中で直列）。読み込みの流れは止めない。
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                _host.FilesChanged(paths);
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine($"csharp-mcp-worker: filesChanged failed: {e}");
-            }
-        });
+        // 受け取った順に反映する。後から来た要求は、それまでの変更が反映されてから答える
+        // （WorkspaceHost.FindReferencesAsync が待つ）。入力の読み取りは止めない。
+        _host.EnqueueFilesChanged(paths);
     }
 
     async Task HandleRequestAsync(JsonNode id, string method, JsonObject parameters)
@@ -103,7 +94,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             var response = new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = id,
+                ["id"] = id.DeepClone(),
                 ["result"] = JsonSerializer.SerializeToNode(result, result.GetType(), s_json),
             };
             await WriteAsync(response);
@@ -180,7 +171,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         WriteAsync(new JsonObject
         {
             ["jsonrpc"] = "2.0",
-            ["id"] = id,
+            ["id"] = id?.DeepClone(),
             ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
         });
 

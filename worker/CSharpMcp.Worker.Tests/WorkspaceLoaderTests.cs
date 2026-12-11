@@ -15,7 +15,7 @@ public class WorkspaceLoaderTests
 
         Assert.Equal("ready", status.State);
         Assert.Equal(2, status.Projects);
-        Assert.Equal(2, status.Documents);
+        Assert.Equal(3, status.Documents);
         Assert.Equal(0, status.UnresolvedReferences);
         var player = host.Solution!.Projects.Single(x => x.Name == "Assembly-CSharp");
         var compilation = (await player.GetCompilationAsync())!;
@@ -40,7 +40,7 @@ public class WorkspaceLoaderTests
     public void MissingReferenceMakesTheWorkspaceDegraded()
     {
         using var p = Sample.Create();
-        p.Csproj("Game.Core", [Sample.HealthPath], extraHintPaths: [Path.Combine(p.Root, "Missing", "Foo.Bar.dll")]);
+        p.Csproj("Game.Core", [Sample.HealthPath, Sample.EnemyPath], extraHintPaths: [Path.Combine(p.Root, "Missing", "Foo.Bar.dll")]);
         var host = new WorkspaceHost();
 
         var status = host.Load(p.Root);

@@ -83,12 +83,42 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
-    public async Task CallsFilterReturnsOnlyCalls()
+    public async Task CallsFilterReturnsOnlyCallsToThatImplementation()
     {
+        // Enemy.TakeDamage の呼び出し（同じインターフェースの別の実装）は含めない。
+        // メソッドグループ（health.TakeDamage を delegate に渡す）は呼び出しではない。
         var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2, kind: "calls");
 
-        Assert.Single(r.References);
-        Assert.Equal("call", r.References[0].Kind);
+        var (line, column) = _p.Locate(Sample.PlayerPath, "health.TakeDamage(speed)");
+        var call = Assert.Single(r.References);
+        Assert.Equal(("call", line, column + "health.".Length), (call.Kind, call.Line, call.Column));
+    }
+
+    [Fact]
+    public async Task MethodGroupIsAReferenceNotACall()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 2);
+
+        var (line, _) = _p.Locate(Sample.PlayerPath, "System.Action<int> hit");
+        Assert.Contains(r.References, x => x.Kind == "ref" && x.Line == line);
+    }
+
+    [Fact]
+    public async Task InterfaceMemberIncludesCallsToEveryImplementation()
+    {
+        var r = await Find(Sample.HealthPath, "TakeDamage", occurrence: 1, kind: "calls");
+
+        Assert.Equal(2, r.References.Count);
+    }
+
+    [Fact]
+    public async Task TypeSearchDoesNotRepeatConstructorCalls()
+    {
+        var r = await Find(Sample.EnemyPath, "Enemy", kind: "all");
+
+        var (line, _) = _p.Locate(Sample.PlayerPath, "new Enemy()");
+        var atNew = r.References.Where(x => x.Path == Sample.PlayerPath && x.Line == line).ToList();
+        Assert.Single(atNew);
     }
 
     [Fact]

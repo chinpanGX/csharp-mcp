@@ -42,13 +42,13 @@ internal static class ReferenceFinder
     ];
 
     public static async Task<FindReferencesResult> FindAsync(
-        WorkspaceHost host, Solution solution, string path, int line, int column, string kind, CancellationToken ct)
+        string root, Solution solution, string path, int line, int column, string kind, CancellationToken ct)
     {
         if (!s_kinds.Contains(kind))
         {
             throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use all, implementations, calls or writes)");
         }
-        var document = WorkspaceHost.FindDocuments(solution, host.FullPath(path)).FirstOrDefault()
+        var document = WorkspaceHost.FindDocuments(solution, WorkspaceHost.FullPath(root, path)).FirstOrDefault()
             ?? throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
         var text = await document.GetTextAsync(ct);
         if (line < 1 || line > text.Lines.Count)
@@ -67,7 +67,7 @@ internal static class ReferenceFinder
         var results = new HashSet<ReferenceItem>();
         void Add(Location location, string k)
         {
-            if (!location.IsInSource || host.RelativePath(location.SourceTree?.FilePath) is not { } rel)
+            if (!location.IsInSource || WorkspaceHost.RelativePath(root, location.SourceTree?.FilePath) is not { } rel)
             {
                 return; // ソースジェネレーターの出力などは返さない
             }
@@ -92,8 +92,15 @@ internal static class ReferenceFinder
 
         if (kind != "implementations")
         {
+            var related = await RelatedSymbolsAsync(symbol, solution, ct);
             foreach (var referenced in await SymbolFinder.FindReferencesAsync(symbol, solution, ct))
             {
+                // FindReferencesAsync は階層を上下にたどる（同じインターフェースの別の実装なども含む）。
+                // 元のシンボルと、その上（実装・オーバーライド元）と下（実装・オーバーライド先）だけを残す。
+                if (!related.Contains(referenced.Definition.OriginalDefinition))
+                {
+                    continue;
+                }
                 foreach (var location in referenced.Locations)
                 {
                     if (location.IsImplicit)
@@ -129,6 +136,40 @@ internal static class ReferenceFinder
         return new FindReferencesResult(Summarize(symbol), sorted);
     }
 
+    /// <summary>
+    /// 参照を返すシンボルの集まり。型ならその型だけ（コンストラクタは型の参照と同じ位置に出るので含めない）。
+    /// メンバーなら、それ自身、オーバーライド元・実装しているインターフェースのメンバー、実装・オーバーライド先。
+    /// </summary>
+    static async Task<HashSet<ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
+    {
+        var set = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { symbol.OriginalDefinition };
+        if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol))
+        {
+            return set;
+        }
+        for (var s = Overridden(symbol); s is not null; s = Overridden(s))
+        {
+            set.Add(s.OriginalDefinition);
+        }
+        foreach (var s in await SymbolFinder.FindImplementedInterfaceMembersAsync(symbol, solution, cancellationToken: ct))
+        {
+            set.Add(s.OriginalDefinition);
+        }
+        foreach (var s in await FindImplementationsAsync(symbol, solution, ct))
+        {
+            set.Add(s.OriginalDefinition);
+        }
+        return set;
+    }
+
+    static ISymbol? Overridden(ISymbol symbol) => symbol switch
+    {
+        IMethodSymbol m => m.OverriddenMethod,
+        IPropertySymbol p => p.OverriddenProperty,
+        IEventSymbol e => e.OverriddenEvent,
+        _ => null,
+    };
+
     static async Task<IEnumerable<ISymbol>> FindImplementationsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
     {
         switch (symbol)
@@ -148,23 +189,26 @@ internal static class ReferenceFinder
 
     static async Task<string> ClassifyAsync(ISymbol definition, ReferenceLocation location, CancellationToken ct)
     {
-        switch (definition)
+        if (definition is not (IMethodSymbol or IFieldSymbol or IPropertySymbol or IEventSymbol or ILocalSymbol or IParameterSymbol))
         {
-            case IMethodSymbol:
-                return "call";
-            case IFieldSymbol or IPropertySymbol or IEventSymbol or ILocalSymbol or IParameterSymbol:
-                var root = await location.Document.GetSyntaxRootAsync(ct);
-                var node = root?.FindNode(location.Location.SourceSpan, getInnermostNodeForTie: true);
-                return node is not null && IsWrittenTo(node) ? "write" : "read";
-            default:
-                return "ref";
+            return "ref";
         }
+        var root = await location.Document.GetSyntaxRootAsync(ct);
+        var node = root?.FindNode(location.Location.SourceSpan, getInnermostNodeForTie: true);
+        if (node is null)
+        {
+            return definition is IMethodSymbol ? "call" : "read";
+        }
+        if (definition is IMethodSymbol)
+        {
+            return IsCalled(node) ? "call" : "ref";
+        }
+        return IsWrittenTo(node) ? "write" : "read";
     }
 
-    /// <summary>代入の左辺、++ / --、out / ref 引数なら書き込み。</summary>
-    static bool IsWrittenTo(SyntaxNode node)
+    /// <summary>a.b.Name や this.Name、a?.Name は、いちばん外側の式にする。</summary>
+    static SyntaxNode Outermost(SyntaxNode node)
     {
-        // a.b.Name や this.Name は、いちばん外側の式で判定する
         var expr = node;
         while (expr.Parent is MemberAccessExpressionSyntax ma && ma.Name == expr
             || expr.Parent is MemberBindingExpressionSyntax
@@ -172,6 +216,29 @@ internal static class ReferenceFinder
         {
             expr = expr.Parent;
         }
+        return expr;
+    }
+
+    /// <summary>呼び出し、new、コンストラクタ初期化子（: base(...)）なら呼び出し。メソッドグループや nameof は呼び出しではない。</summary>
+    static bool IsCalled(SyntaxNode node)
+    {
+        if (node is ConstructorInitializerSyntax || node.Parent is ConstructorInitializerSyntax)
+        {
+            return true;
+        }
+        var expr = Outermost(node);
+        return expr.Parent switch
+        {
+            InvocationExpressionSyntax inv => inv.Expression == expr,
+            ObjectCreationExpressionSyntax creation => creation.Type == expr,
+            _ => expr is BaseObjectCreationExpressionSyntax || expr.Parent is QualifiedNameSyntax { Parent: ObjectCreationExpressionSyntax },
+        };
+    }
+
+    /// <summary>代入の左辺、++ / --、out / ref 引数なら書き込み。</summary>
+    static bool IsWrittenTo(SyntaxNode node)
+    {
+        var expr = Outermost(node);
         return expr.Parent switch
         {
             AssignmentExpressionSyntax a => a.Left == expr,
