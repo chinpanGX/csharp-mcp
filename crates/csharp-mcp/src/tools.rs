@@ -7,6 +7,7 @@ use csharp_mcp_syntax::symbols::{self, FileSymbols, Symbol, SymbolKind, Visibili
 
 use crate::format::{Response, escape, header, row};
 use crate::paths::PathGuard;
+use crate::search::FileCache;
 use crate::workspace::{EXCLUDED_DIRS, Workspace};
 
 /// get_symbol_body で一度に指定できるアンカーの数。
@@ -15,6 +16,17 @@ pub const MAX_ANCHORS: usize = 10;
 pub struct Context {
     pub guard: PathGuard,
     pub workspace: Workspace,
+    pub cache: FileCache,
+}
+
+impl Context {
+    pub fn new(guard: PathGuard, workspace: Workspace) -> Self {
+        Self {
+            guard,
+            workspace,
+            cache: FileCache::default(),
+        }
+    }
 }
 
 /// ファイルの文字コード（第1層は UTF-8 のみを正しく扱う）。
@@ -265,20 +277,26 @@ fn visible_symbols<'a>(f: &'a FileSymbols, opt: &OutlineOptions) -> Vec<&'a Symb
     out
 }
 
-fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
+/// 表示用の宣言（重要な属性 + 1 行のシグネチャ + `[#if ...]`）。`hide_cond` と同じ条件は付けない。
+pub(crate) fn declaration_text(s: &Symbol, hide_cond: Option<&String>) -> String {
     let mut decl = String::new();
     for a in &s.attributes {
         decl.push_str(a);
         decl.push(' ');
     }
     decl.push_str(&s.signature);
-    // 親の型と同じ条件なら繰り返さない（`#if UNITY_EDITOR` で囲まれたエディター専用クラスなど）。
-    let parent_cond = s.parent.and_then(|p| f.symbols[p].condition.as_ref());
     if let Some(c) = &s.condition
-        && Some(c) != parent_cond
+        && Some(c) != hide_cond
     {
         decl.push_str(&format!(" [{c}]"));
     }
+    decl
+}
+
+fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
+    // 親の型と同じ条件なら繰り返さない（`#if UNITY_EDITOR` で囲まれたエディター専用クラスなど）。
+    let parent_cond = s.parent.and_then(|p| f.symbols[p].condition.as_ref());
+    let decl = declaration_text(s, parent_cond);
     format!(
         "{}{}",
         "  ".repeat(s.depth),
@@ -291,6 +309,26 @@ fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
 }
 
 fn collect_cs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries = Vec::new();
+    collect_files(
+        dir,
+        &|name| name.to_ascii_lowercase().ends_with(".cs"),
+        &mut entries,
+    );
+    out.extend(entries.into_iter().map(|e| e.path));
+}
+
+/// 走査で見つけたファイル。サイズと更新日時は走査のついでに取る
+/// （Windows ではディレクトリの列挙結果に含まれるので、ファイルを開かずに済む）。
+pub(crate) struct FileEntry {
+    pub path: PathBuf,
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+
+/// `dir` 以下で `accept(ファイル名)` を満たすファイルを集める（名前順）。
+/// 隠しディレクトリ、Unity の生成物、末尾が `~` のフォルダは見ない。シンボリックリンクはたどらない。
+pub(crate) fn collect_files(dir: &Path, accept: &dyn Fn(&str) -> bool, out: &mut Vec<FileEntry>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -307,10 +345,15 @@ fn collect_cs_files(dir: &Path, out: &mut Vec<PathBuf>) {
                 && !name.ends_with('~')
                 && !EXCLUDED_DIRS.contains(&name.as_ref())
             {
-                collect_cs_files(&e.path(), out);
+                collect_files(&e.path(), accept, out);
             }
-        } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".cs") {
-            out.push(e.path());
+        } else if ft.is_file() && accept(&name) {
+            let meta = e.metadata().ok();
+            out.push(FileEntry {
+                path: e.path(),
+                len: meta.as_ref().map_or(0, |m| m.len()),
+                modified: meta.and_then(|m| m.modified().ok()),
+            });
         }
     }
 }
@@ -573,7 +616,7 @@ namespace Game
         }
         let guard = PathGuard::new(d.path(), &[PathBuf::from("Assets")], false).unwrap();
         let workspace = Workspace::load(guard.root(), None);
-        (d, Context { guard, workspace })
+        (d, Context::new(guard, workspace))
     }
 
     fn opts() -> OutlineOptions {
@@ -773,7 +816,7 @@ namespace Game
         fs::write(d.path().join("Assets/EdOnly.cs"), src).unwrap();
         let guard = PathGuard::new(d.path(), &[PathBuf::from("Assets")], false).unwrap();
         let workspace = Workspace::load(guard.root(), None);
-        let ctx = Context { guard, workspace };
+        let ctx = Context::new(guard, workspace);
         let out = get_outline(&ctx, "Assets/EdOnly.cs", &opts()).unwrap();
         assert!(out.contains("class EdOnly [#if UNITY_EDITOR]"), "{out}");
         assert!(out.contains("void Draw()\n"), "{out}");

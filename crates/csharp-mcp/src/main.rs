@@ -8,6 +8,7 @@ mod cli;
 mod format;
 #[allow(dead_code)]
 mod paths;
+mod search;
 mod server;
 mod tools;
 mod workspace;
@@ -58,19 +59,31 @@ async fn main() -> ExitCode {
         eprintln!("csharp-mcp: warning: {w}");
     }
 
-    let server = server::Server::new(Context { guard, workspace });
+    let server = server::Server::new(Context::new(guard, workspace));
+    // 検索用のキャッシュを裏で作る（MCP の応答は待たせない）。
+    let ctx = server.context();
+    tokio::task::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let n = search::warm_up(&ctx);
+        eprintln!(
+            "csharp-mcp: indexed {n} files in {} ms",
+            started.elapsed().as_millis()
+        );
+    });
     let service = match server.serve(rmcp::transport::stdio()).await {
         Ok(s) => s,
         Err(e) => {
             eprintln!("csharp-mcp: failed to start MCP session: {e}");
-            return ExitCode::FAILURE;
+            std::process::exit(1);
         }
     };
-    match service.waiting().await {
-        Ok(_) => ExitCode::SUCCESS,
+    let code = match service.waiting().await {
+        Ok(_) => 0,
         Err(e) => {
             eprintln!("csharp-mcp: {e}");
-            ExitCode::FAILURE
+            1
         }
-    }
+    };
+    // 裏のキャッシュ作成が終わるのを待たずに終了する（ランタイムの破棄は blocking タスクを待つため）。
+    std::process::exit(code)
 }

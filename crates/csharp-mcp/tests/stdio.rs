@@ -53,7 +53,14 @@ fn initialize_list_and_call_tools() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     assert!(
-        names.contains(&"get_outline") && names.contains(&"get_symbol_body"),
+        [
+            "get_outline",
+            "get_symbol_body",
+            "search_symbols",
+            "search_pattern"
+        ]
+        .iter()
+        .all(|n| names.contains(n)),
         "{list}"
     );
 
