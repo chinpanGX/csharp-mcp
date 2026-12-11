@@ -167,6 +167,33 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 
 構文チェックは tree-sitter による構文だけです。型の間違いや存在しないメソッドの呼び出しは検出しません（Phase 2 の `get_diagnostics` で扱います）。
 
+## find_references
+
+シンボルへの参照を、Roslyn（第2層の C# ワーカー）でプロジェクト全体から探します。
+ワーカーの用意は [Phase 2 の計画](phase2-plan.md#ワーカーの置き場所) を参照してください（Phase 2 で開発中）。
+
+| 引数 | 既定 | 内容 |
+| :--- | :--- | :--- |
+| `path` | （必須） | シンボルがあるファイル |
+| `anchor` | | 対象のアンカー（ファイル内で一意なら単純名も可） |
+| `line` / `column` | | `anchor` の代わりに位置で指定する（1 始まり。列は UTF-16 のコード単位） |
+| `kind` | `all` | `all` / `implementations`（実装・派生・オーバーライド）/ `calls` / `writes` |
+| `limit` | 50 | 最大件数（最大 200） |
+| `wait_for_ready_ms` | 2500 | 第2層の読み込みを待つ時間（最大 30000） |
+
+```text
+[NOTE:UNITY_IMPLICIT_REF symbol=PlayerController.speed reason="serialized field; its value may come from scenes, prefabs or assets"]
+[DEF] Assets/Scripts/Player/PlayerController.cs:14 | F:Game.PlayerController.speed#2b7e10 | [SerializeField] private float speed;
+[WRITE] Assets/Scripts/Player/PlayerController.cs:30 | M:Game.PlayerController.Init(Config)#91aa02 | speed = config.DefaultSpeed;
+[READ] Assets/Scripts/Player/PlayerController.cs:52 | M:Game.PlayerController.Move(Vector2,float)#a3f91c | var v = dir * speed;
+```
+
+- 種類は `DEF`（宣言）/ `READ` / `WRITE` / `CALL` / `IMPL`（実装など）/ `REF`（型への参照、メソッドグループなど）です。2 列目はその行を含むメンバーのアンカーです
+- 実装しているインターフェースのメンバーや、オーバーライド元・先への参照も含めます。同じインターフェースの別の実装への呼び出しは含めません
+- Unity がリフレクションで呼ぶメソッド（`Update` など）や、シリアライズされるフィールドには `[NOTE:UNITY_IMPLICIT_REF]` が付きます。シーンやプレハブからの参照はコードに現れないためです
+- 参照 DLL が欠けているなど、読み込みが不完全なときは `[WARN:DEGRADED unresolved_refs=N]` が付きます
+- ワーカーがない、読み込みが `wait_for_ready_ms` までに終わらない、ワーカーが落ちた、のどれかのときは、`[STATUS:LOADING_FALLBACK layer=1 reason=...]` を付けて、識別子が単語として現れる行（`search_pattern` と同じ形式）を返します
+
 ---
 
 ## 見出し行の一覧
@@ -186,3 +213,6 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 | `[NOTE:NO_FILES]` | フォルダに .cs がない |
 | `[NOTE:FILES_NOT_READ]` | 上限に達したので、残りのファイルは読んでいない |
 | `[NOTE:FILES_SKIPPED]` | 大きすぎるファイルを読まなかった |
+| `[WARN:DEGRADED]` | 第2層の読み込みが不完全（参照 DLL が欠けているなど） |
+| `[NOTE:UNITY_IMPLICIT_REF]` | Unity がコードを通さず使うシンボル（メッセージメソッド、シリアライズされるフィールド） |
+| `[STATUS:LOADING_FALLBACK]` | 第2層が使えないので、第1層の識別子の一致で近似した |

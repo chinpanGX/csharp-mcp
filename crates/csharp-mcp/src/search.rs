@@ -50,7 +50,6 @@ pub struct FileCache {
 
 impl FileCache {
     /// キャッシュから取り出す。なければ、または古ければ解析し直す。
-    #[cfg(test)]
     pub fn get(&self, ctx: &Context, path: &Path) -> Result<Arc<CachedFile>, String> {
         let meta = std::fs::metadata(path)
             .map_err(|e| format!("cannot read {}: {e}", ctx.guard.display(path)))?;
@@ -229,7 +228,7 @@ fn filter_by_glob(
 }
 
 /// 並べ替えのキー: `Assets/` → `Packages/` → `Library/PackageCache/` → その他、次にパス（大文字小文字を区別しない）。
-fn path_key(display: &str) -> (u8, String) {
+pub(crate) fn path_key(display: &str) -> (u8, String) {
     let rank = if display.starts_with("Assets/") {
         0
     } else if display.starts_with("Packages/") {
@@ -643,7 +642,7 @@ fn snippet(line: &str, re: &Regex) -> String {
 }
 
 /// 1 始まりの行を含む最も内側のシンボル。
-fn innermost(f: &FileSymbols, line: usize) -> Option<&Symbol> {
+pub(crate) fn innermost(f: &FileSymbols, line: usize) -> Option<&Symbol> {
     f.symbols
         .iter()
         .filter(|s| s.start_line <= line && line <= s.end_line)

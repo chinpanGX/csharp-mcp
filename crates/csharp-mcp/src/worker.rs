@@ -46,11 +46,16 @@ pub enum WorkerState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkerError {
     Timeout,
+    /// ワーカーはいるが、まだワークスペースを読み込んでいない（エラーコード -32002）。
+    NotReady,
     Exited(String),
     Remote(String),
 }
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, WorkerError>>>;
+
+/// ワーカーの「まだ読み込んでいない」エラーコード。
+const NOT_READY_CODE: i64 = -32002;
 
 /// ログに出す不正な行の最大長。
 const MAX_LOGGED_LINE: usize = 200;
@@ -135,6 +140,9 @@ impl Inner {
         };
         let error = msg.get("error").filter(|e| !e.is_null());
         let res = match (error, msg.get("result")) {
+            (Some(err), _) if err.get("code").and_then(Value::as_i64) == Some(NOT_READY_CODE) => {
+                Err(WorkerError::NotReady)
+            }
             (Some(err), _) => Err(WorkerError::Remote(
                 err.get("message")
                     .and_then(Value::as_str)
@@ -357,6 +365,14 @@ impl WorkerClient {
     #[cfg(test)]
     fn pending_len(&self) -> usize {
         self.inner.pending().len()
+    }
+
+    /// 読み込みが終わる（Starting / Loading でなくなる）まで、最大 `timeout` 待って、そのときの状態を返す。
+    pub async fn wait_ready(&self, timeout: Duration) -> WorkerState {
+        let mut rx = self.subscribe();
+        let done = |s: &WorkerState| !matches!(s, WorkerState::Starting | WorkerState::Loading);
+        let _ = tokio::time::timeout(timeout, rx.wait_for(done)).await;
+        rx.borrow().clone()
     }
 
     /// 状態の変化を待つための受信側。
@@ -752,5 +768,48 @@ mod tests {
             *client.subscribe().borrow(),
             WorkerState::Exited(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn wait_ready_returns_when_loading_ends_or_times_out() {
+        let (client, _r, mut w) = pair();
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"loading"}}),
+        )
+        .await;
+        let state = client.wait_ready(Duration::from_millis(50)).await;
+        assert!(
+            matches!(state, WorkerState::Starting | WorkerState::Loading),
+            "{state:?}"
+        );
+
+        let c = client.clone();
+        let h = tokio::spawn(async move { c.wait_ready(T).await });
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":1}}),
+        )
+        .await;
+        assert!(matches!(h.await.unwrap(), WorkerState::Ready(_)));
+        // もう読み込み済みなら待たない
+        assert!(matches!(
+            client.wait_ready(Duration::ZERO).await,
+            WorkerState::Ready(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn not_ready_error_code_is_its_own_variant() {
+        let (client, mut r, mut w) = pair();
+        let c = client.clone();
+        let h = tokio::spawn(async move { c.request("x", json!({}), T).await });
+        let msg = read_msg(&mut r).await;
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":-32002,"message":"not loaded"}}),
+        )
+        .await;
+        assert_eq!(h.await.unwrap(), Err(WorkerError::NotReady));
     }
 }
