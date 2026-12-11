@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::format::header;
+use crate::search::{self, KindFilter, PatternQuery, SymbolQuery};
 use crate::tools::{self, Context, OutlineOptions, VisibilityFilter};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -36,6 +37,32 @@ pub struct BodyParams {
     pub include_context: Option<bool>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchSymbolsParams {
+    /// Symbol name, case-insensitive. Substring match, or wildcards (* and ?). A dotted query such as "Player.Move" matches qualified names.
+    pub query: String,
+    /// "all" (default), "type", "method", "property", "field" or "event".
+    pub kind: Option<String>,
+    /// Glob on the path relative to the project root, e.g. "Assets/Scripts/**" (default: every .cs file).
+    pub path_glob: Option<String>,
+    /// Maximum number of results (default 50, max 200).
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchPatternParams {
+    /// Regular expression (Rust regex syntax), matched line by line.
+    pub pattern: String,
+    /// Glob on the path relative to the project root (default "**/*.cs"). Use e.g. "**/*.asmdef" to search other text files.
+    pub path_glob: Option<String>,
+    /// Case-sensitive match (default false).
+    pub case_sensitive: Option<bool>,
+    /// Lines of context before and after each match (default 0, max 5).
+    pub context_lines: Option<usize>,
+    /// Maximum number of matching lines (default 50, max 200).
+    pub limit: Option<usize>,
+}
+
 #[derive(Clone)]
 pub struct Server {
     ctx: Arc<Context>,
@@ -52,6 +79,10 @@ impl Server {
             startup_reported: Arc::new(AtomicBool::new(false)),
             tool_router: Self::tool_router(),
         }
+    }
+
+    pub fn context(&self) -> Arc<Context> {
+        self.ctx.clone()
     }
 
     /// 起動時の警告を、最初に成功した応答の先頭に付ける。
@@ -111,11 +142,54 @@ impl Server {
         .map_err(|e| e.to_string())??;
         Ok(self.with_startup_notes(out))
     }
+
+    #[tool(
+        name = "search_symbols",
+        description = "Find types and members by name across the project. Results are ranked exact > prefix > substring, then Assets/ first, and each line gives path:line, the anchor and the one-line declaration."
+    )]
+    async fn search_symbols(
+        &self,
+        Parameters(p): Parameters<SearchSymbolsParams>,
+    ) -> Result<String, String> {
+        let q = SymbolQuery {
+            query: p.query,
+            kind: KindFilter::parse(p.kind.as_deref())?,
+            path_glob: p.path_glob,
+            limit: p.limit.unwrap_or(50),
+        };
+        let ctx = self.ctx.clone();
+        let out = tokio::task::spawn_blocking(move || search::search_symbols(&ctx, &q))
+            .await
+            .map_err(|e| e.to_string())??;
+        Ok(self.with_startup_notes(out))
+    }
+
+    #[tool(
+        name = "search_pattern",
+        description = "Search file contents with a regular expression (like grep). Each matching line gives path:line, the anchor of the member that contains it (or -) and the line text. Use for string literals, comments, or code that is not a declaration."
+    )]
+    async fn search_pattern(
+        &self,
+        Parameters(p): Parameters<SearchPatternParams>,
+    ) -> Result<String, String> {
+        let q = PatternQuery {
+            pattern: p.pattern,
+            path_glob: p.path_glob,
+            case_sensitive: p.case_sensitive.unwrap_or(false),
+            context_lines: p.context_lines.unwrap_or(0),
+            limit: p.limit.unwrap_or(50),
+        };
+        let ctx = self.ctx.clone();
+        let out = tokio::task::spawn_blocking(move || search::search_pattern(&ctx, &q))
+            .await
+            .map_err(|e| e.to_string())??;
+        Ok(self.with_startup_notes(out))
+    }
 }
 
 #[tool_handler(
     router = self.tool_router,
     name = "csharp-mcp",
-    instructions = "Fast, token-light C# code navigation for Unity projects. Use get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need. Output is one entry per line; lines starting with [WARN:...] or [NOTE:...] describe problems or caveats."
+    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need. Output is one entry per line; lines starting with [WARN:...] or [NOTE:...] describe problems or caveats."
 )]
 impl ServerHandler for Server {}
