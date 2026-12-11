@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
+using Microsoft.CodeAnalysis.Text;
 
 namespace CSharpMcp.Worker;
 
@@ -98,25 +100,14 @@ internal static class ReferenceFinder
         if (kind != "implementations")
         {
             var related = await RelatedSymbolsAsync(symbol, solution, ct);
-            foreach (var referenced in await SymbolFinder.FindReferencesAsync(symbol, solution, ct))
+            var references = SpreadsThroughHierarchy(symbol, related)
+                ? await FindByNameAsync(symbol, related, solution, ct)
+                : await FindWithRoslynAsync(symbol, related, solution, ct);
+            foreach (var (location, k) in references)
             {
-                // FindReferencesAsync は階層を上下にたどる（同じインターフェースの別の実装なども含む）。
-                // 元のシンボルと、その上（実装・オーバーライド元）と下（実装・オーバーライド先）だけを残す。
-                if (!related.Contains(Key(referenced.Definition)))
+                if (Wanted(k))
                 {
-                    continue;
-                }
-                foreach (var location in referenced.Locations)
-                {
-                    if (location.IsImplicit)
-                    {
-                        continue;
-                    }
-                    var k = await ClassifyAsync(referenced.Definition, location, ct);
-                    if (Wanted(k))
-                    {
-                        Add(location.Location, k);
-                    }
+                    Add(location, k);
                 }
             }
         }
@@ -152,18 +143,119 @@ internal static class ReferenceFinder
         _ => 5,
     };
 
+    static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindWithRoslynAsync(
+        ISymbol symbol, Dictionary<object, ISymbol> related, Solution solution, CancellationToken ct)
+    {
+        var found = new List<(Location, string)>();
+        foreach (var referenced in await SymbolFinder.FindReferencesAsync(symbol, solution, ct))
+        {
+            // FindReferencesAsync は階層を上下にたどる（同じインターフェースの別の実装なども含む）。
+            // 元のシンボルと、その上（実装・オーバーライド元）と下（実装・オーバーライド先）だけを残す。
+            if (!related.ContainsKey(Key(referenced.Definition)))
+            {
+                continue;
+            }
+            foreach (var location in referenced.Locations)
+            {
+                if (location.IsImplicit)
+                {
+                    continue;
+                }
+                var root = await location.Document.GetSyntaxRootAsync(ct);
+                var node = root?.FindNode(location.Location.SourceSpan, getInnermostNodeForTie: true);
+                found.Add((location.Location, Classify(referenced.Definition, node)));
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// FindReferencesAsync が、<paramref name="symbol"/> から継承の階層全体に広がるか。object.ToString() や
+    /// IDisposable.Dispose() まで上がると、そこからすべての実装に下るので、大きなプロジェクトでは何分もかかる。
+    /// </summary>
+    static bool SpreadsThroughHierarchy(ISymbol symbol, Dictionary<object, ISymbol> related) =>
+        related.Count > 1 && symbol is
+            IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation }
+            or IPropertySymbol { IsIndexer: false }
+            or IEventSymbol;
+
+    /// <summary>
+    /// <paramref name="related"/> への参照だけを、名前が同じ識別子を 1 つずつ調べて探す。
+    /// shortcut: \u でエスケープした識別子は見つからない。C# 9 のコードで使われていたら、文字列での絞り込みをやめる。
+    /// </summary>
+    static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindByNameAsync(
+        ISymbol symbol, Dictionary<object, ISymbol> related, Solution solution, CancellationToken ct)
+    {
+        // 明示的な実装の名前は「System.IDisposable.Dispose」の形
+        var names = related.Values.Select(s => s.Name[(s.Name.LastIndexOf('.') + 1)..]).ToHashSet(StringComparer.Ordinal);
+        bool Matches(ISymbol? s) => s is not null && related.ContainsKey(Key(s));
+
+        var found = new ConcurrentBag<(Location, string)>();
+        await Parallel.ForEachAsync(solution.Projects.SelectMany(p => p.Documents), ct, async (document, token) =>
+        {
+            var text = (await document.GetTextAsync(token)).ToString();
+            if (!names.Any(n => text.Contains(n, StringComparison.Ordinal)))
+            {
+                return;
+            }
+            var root = await document.GetSyntaxRootAsync(token);
+            SemanticModel? model = null;
+            foreach (var t in root!.DescendantTokens())
+            {
+                if (t.IsKind(SyntaxKind.IdentifierToken) && names.Contains(t.ValueText) && t.Parent is SimpleNameSyntax name)
+                {
+                    model ??= await document.GetSemanticModelAsync(token);
+                    var info = model!.GetSymbolInfo(name, token);
+                    // 引数の型が合わないときなどは Symbol がなく、候補だけがある
+                    if (Matches(info.Symbol) || info.CandidateSymbols.Any(Matches))
+                    {
+                        found.Add((t.GetLocation(), Classify(symbol, name)));
+                    }
+                }
+                else if (symbol is not IEventSymbol && SuppressionTarget(t, related.Values) is { } span)
+                {
+                    found.Add((Location.Create(root.SyntaxTree, span), Classify(symbol, t.Parent)));
+                }
+            }
+        });
+        return found;
+    }
+
+    /// <summary>[assembly: SuppressMessage(..., Target = "~M:Foo.Bar")] の文字列が指すシンボルの名前の位置。</summary>
+    static TextSpan? SuppressionTarget(SyntaxToken token, IEnumerable<ISymbol> symbols)
+    {
+        if (!token.IsKind(SyntaxKind.StringLiteralToken)
+            || token.Parent?.Parent is not AttributeArgumentSyntax
+            {
+                NameEquals.Name.Identifier.ValueText: "Target",
+                Parent.Parent: AttributeSyntax { Parent: AttributeListSyntax { Target: not null } } attribute,
+            }
+            || !attribute.Name.ToString().Contains("SuppressMessage", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var target = token.ValueText.TrimStart('~');
+        if (!symbols.Any(s => s.OriginalDefinition.GetDocumentationCommentId() == target))
+        {
+            return null;
+        }
+        var head = target.Split('(')[0];
+        var start = token.Text.IndexOf(target, StringComparison.Ordinal) + head.LastIndexOf('.') + 1;
+        return new TextSpan(token.SpanStart + start, head.Length - head.LastIndexOf('.') - 1);
+    }
+
     /// <summary>
     /// 参照を返すシンボルの集まり。型ならその型とコンストラクタ（new の位置はコンストラクタの参照として返るため）。
     /// メンバーなら、それ自身、オーバーライド元・実装しているインターフェースのメンバー、実装・オーバーライド先。
     /// </summary>
-    static async Task<HashSet<object>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
+    static async Task<Dictionary<object, ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
     {
-        var set = new HashSet<object> { Key(symbol) };
+        var set = new Dictionary<object, ISymbol> { [Key(symbol)] = symbol };
         if (symbol is INamedTypeSymbol type)
         {
             foreach (var ctor in type.OriginalDefinition.Constructors)
             {
-                set.Add(Key(ctor));
+                set.TryAdd(Key(ctor), ctor);
             }
             return set;
         }
@@ -173,15 +265,15 @@ internal static class ReferenceFinder
         }
         for (var s = Overridden(symbol); s is not null; s = Overridden(s))
         {
-            set.Add(Key(s));
+            set.TryAdd(Key(s), s);
         }
         foreach (var s in await SymbolFinder.FindImplementedInterfaceMembersAsync(symbol, solution, cancellationToken: ct))
         {
-            set.Add(Key(s));
+            set.TryAdd(Key(s), s);
         }
         foreach (var s in await FindImplementationsAsync(symbol, solution, ct))
         {
-            set.Add(Key(s));
+            set.TryAdd(Key(s), s);
         }
         return set;
     }
@@ -228,14 +320,12 @@ internal static class ReferenceFinder
         }
     }
 
-    static async Task<string> ClassifyAsync(ISymbol definition, ReferenceLocation location, CancellationToken ct)
+    static string Classify(ISymbol definition, SyntaxNode? node)
     {
         if (definition is not (IMethodSymbol or IFieldSymbol or IPropertySymbol or IEventSymbol or ILocalSymbol or IParameterSymbol))
         {
             return "ref";
         }
-        var root = await location.Document.GetSyntaxRootAsync(ct);
-        var node = root?.FindNode(location.Location.SourceSpan, getInnermostNodeForTie: true);
         if (node is null)
         {
             return definition is IMethodSymbol ? "call" : "read";
