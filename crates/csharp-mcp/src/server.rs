@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::edit::{self, EditAction, EditRequest};
 use crate::format::header;
+use crate::refs;
 use crate::search::{self, KindFilter, PatternQuery, SymbolQuery};
 use crate::tools::{self, Context, OutlineOptions, VisibilityFilter};
 
@@ -77,6 +78,25 @@ pub struct EditParams {
     /// Code to insert or replace with. For replace_body, the statements without braces (or a full { } block).
     /// For add_usings, namespaces separated by newlines or commas. Not needed for delete_member.
     pub new_code: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FindReferencesParams {
+    /// File that contains the symbol, relative to the project root.
+    pub path: String,
+    /// Anchor of the symbol from get_outline / search_symbols (or a simple name unique in the file).
+    pub anchor: Option<String>,
+    /// 1-based line, used with column instead of anchor.
+    pub line: Option<usize>,
+    /// 1-based column (UTF-16 code units), used with line instead of anchor.
+    pub column: Option<usize>,
+    /// "all" (default), "implementations", "calls" or "writes".
+    pub kind: Option<String>,
+    /// Maximum number of results (default 50, max 200).
+    pub limit: Option<usize>,
+    /// How long to wait for the semantic layer to finish loading (default 2500, max 30000).
+    /// After that, approximate identifier matches are returned instead.
+    pub wait_for_ready_ms: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -215,9 +235,42 @@ impl Server {
             new_code: p.new_code,
         };
         let ctx = self.ctx.clone();
+        let path = req.path.clone();
         let out = tokio::task::spawn_blocking(move || edit::edit_symbol(&ctx, &req))
             .await
             .map_err(|e| e.to_string())??;
+        // 第2層にも書き換えを知らせる（ファイル監視を待たずに参照検索へ反映する）。
+        if let Some(w) = &self.ctx.worker
+            && let Ok(abs) = self.ctx.guard.resolve_read(&path)
+        {
+            let display = self.ctx.guard.display(&abs);
+            w.notify("filesChanged", serde_json::json!({ "paths": [display] }));
+        }
+        Ok(self.with_startup_notes(out))
+    }
+
+    #[tool(
+        name = "find_references",
+        description = "Find references to a symbol across the project with the semantic (Roslyn) layer: definitions, reads, writes, calls and implementations. Each line gives [KIND] path:line, the anchor of the containing member and the line text. Unity message methods and serialized fields get a note, since scenes and prefabs can use them without code references. While the semantic layer is loading, approximate identifier matches are returned with a [STATUS:LOADING_FALLBACK] header."
+    )]
+    async fn find_references(
+        &self,
+        Parameters(p): Parameters<FindReferencesParams>,
+    ) -> Result<String, String> {
+        let q = refs::RefQuery {
+            path: p.path,
+            anchor: p.anchor,
+            line: p.line,
+            column: p.column,
+            kind: refs::RefKind::parse(p.kind.as_deref())?,
+            limit: p.limit.unwrap_or(50),
+            wait_for_ready: std::time::Duration::from_millis(
+                p.wait_for_ready_ms
+                    .unwrap_or(2500)
+                    .min(refs::MAX_WAIT_FOR_READY_MS),
+            ),
+        };
+        let out = refs::find_references(self.ctx.clone(), q).await?;
         Ok(self.with_startup_notes(out))
     }
 }
@@ -225,6 +278,6 @@ impl Server {
 #[tool_handler(
     router = self.tool_router,
     name = "csharp-mcp",
-    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need, and edit_symbol to change one member using its anchor and hash. Output is one entry per line; lines starting with [WARN:...] or [NOTE:...] describe problems or caveats."
+    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need, and edit_symbol to change one member using its anchor and hash. Use find_references to find callers, writes and implementations of a symbol. Output is one entry per line; lines starting with [WARN:...], [NOTE:...] or [STATUS:...] describe problems or caveats."
 )]
 impl ServerHandler for Server {}

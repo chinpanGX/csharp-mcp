@@ -6,6 +6,7 @@ mod cli;
 mod edit;
 mod format;
 mod paths;
+mod refs;
 mod search;
 mod server;
 mod tools;
@@ -103,7 +104,9 @@ async fn main() -> ExitCode {
     }
 
     let worker = start_worker(&opts, guard.root());
-    let server = server::Server::new(Context::new(guard, workspace));
+    let mut ctx = Context::new(guard, workspace);
+    ctx.worker = worker.clone();
+    let server = server::Server::new(ctx);
     // 検索用のキャッシュを裏で作る（MCP の応答は待たせない）。
     let ctx = server.context();
     tokio::task::spawn_blocking(move || {

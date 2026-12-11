@@ -52,6 +52,21 @@ public class WorkspaceLoaderTests
     }
 
     [Fact]
+    public void UnreadableReferenceIsReportedInsteadOfFailingTheLoad()
+    {
+        using var p = Sample.Create();
+        p.Write("Native/native.dll", "not a .NET assembly");
+        p.Csproj("Game.Core", [Sample.HealthPath, Sample.EnemyPath], extraHintPaths: [Path.Combine(p.Root, "Native", "native.dll")]);
+        var host = new WorkspaceHost();
+
+        var status = host.Load(p.Root);
+
+        Assert.Equal("degraded", status.State);
+        Assert.Equal(1, status.UnresolvedReferences);
+        Assert.Contains(status.Warnings, w => w.Contains("native.dll", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void BrokenCsprojIsReportedAndOthersStillLoad()
     {
         using var p = Sample.Create();

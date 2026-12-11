@@ -61,6 +61,8 @@ pub struct Symbol {
     pub end_line: usize,
     /// 宣言全体（属性を含む）のバイト範囲。元ソースと一致する。
     pub byte_range: Range<usize>,
+    /// 宣言している名前（識別子）の先頭バイト。インデクサは `this`、演算子などは None。
+    pub name_byte: Option<usize>,
     /// 宣言テキストの短縮ハッシュ（6 桁）。
     pub hash: String,
     /// `#if` の中にあれば、その注記（例: `#if UNITY_EDITOR`）。
@@ -504,7 +506,8 @@ impl Extractor<'_> {
         for d in declarators {
             let name = field_text(self, d, "name");
             let sig = collapse_ws(&format!("{mods} {} {name}", collapse_ws(&ty)));
-            self.push(
+            let name_byte = d.child_by_field_name("name").map(|n| n.start_byte());
+            let i = self.push(
                 node,
                 kind,
                 join(type_fq, &name),
@@ -514,6 +517,7 @@ impl Extractor<'_> {
                 depth,
                 default_vis,
             );
+            self.symbols[i].name_byte = name_byte;
         }
     }
 
@@ -541,6 +545,7 @@ impl Extractor<'_> {
             start_line: start_line + 1,
             end_line: node.end_position().row + 1,
             byte_range: node.byte_range(),
+            name_byte: name_node(node).map(|n| n.start_byte()),
             hash: declaration_hash(&self.src[node.byte_range()]),
             condition: self.masked.condition_at(start_line),
             visibility,
@@ -664,6 +669,17 @@ fn visibility_of(mods: &[String]) -> Option<Visibility> {
     }
 }
 
+/// 宣言の名前のノード。インデクサは `this` キーワード。
+fn name_node(node: Node) -> Option<Node> {
+    if let Some(n) = node.child_by_field_name("name") {
+        return Some(n);
+    }
+    if node.kind() != "indexer_declaration" {
+        return None;
+    }
+    (0..node.child_count()).find_map(|i| node.child(i).filter(|c| c.kind() == "this"))
+}
+
 fn join(prefix: &str, name: &str) -> String {
     if prefix.is_empty() {
         name.to_string()
@@ -743,6 +759,41 @@ namespace Game
 
     fn anchors(fs: &FileSymbols) -> Vec<String> {
         fs.symbols.iter().map(|s| s.anchor_key()).collect()
+    }
+
+    #[test]
+    fn name_byte_points_at_the_declared_identifier() {
+        let src = "namespace N {\n  [Obsolete] public class Health : Health.Base {\n    public Health Health;\n    int a, b;\n    public Health() {}\n    public int this[int i] => i;\n    void Move<T>(T t) {}\n    enum E { One }\n    public int Hp { get; set; }\n    event System.Action Hit;\n  }\n}\n";
+        let fs = run(src, &[]);
+        let at = |anchor_key: &str| {
+            let s = fs
+                .symbols
+                .iter()
+                .find(|s| s.anchor_key() == anchor_key)
+                .unwrap_or_else(|| panic!("{anchor_key} not in {:?}", anchors(&fs)));
+            let b = s
+                .name_byte
+                .unwrap_or_else(|| panic!("{anchor_key} has no name_byte"));
+            src[b..].chars().take(6).collect::<String>()
+        };
+        assert_eq!(at("T:N.Health"), "Health");
+        // 型名と同じ名前のフィールド: 型ではなくフィールド名を指す
+        let field = fs
+            .symbols
+            .iter()
+            .find(|s| s.anchor_key() == "F:N.Health.Health")
+            .unwrap();
+        assert_eq!(
+            &src[field.name_byte.unwrap()..field.name_byte.unwrap() + 7],
+            "Health;"
+        );
+        assert_eq!(at("F:N.Health.b"), "b;\n   ");
+        assert_eq!(at("M:N.Health..ctor()"), "Health");
+        assert_eq!(at("P:N.Health.this[int]"), "this[i");
+        assert_eq!(at("M:N.Health.Move<T>(T)"), "Move<T");
+        assert_eq!(at("F:N.Health.E.One"), "One }\n");
+        assert_eq!(at("P:N.Health.Hp"), "Hp { g");
+        assert_eq!(at("E:N.Health.Hit"), "Hit;\n ");
     }
 
     #[test]

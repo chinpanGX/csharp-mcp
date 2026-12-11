@@ -16,6 +16,7 @@ fn initialize_list_and_call_tools() {
     .unwrap();
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_csharp-mcp"))
+        .env_remove("CSHARP_MCP_WORKER")
         .arg("--root")
         .arg(dir.path())
         .stdin(Stdio::piped())
@@ -58,7 +59,8 @@ fn initialize_list_and_call_tools() {
             "get_symbol_body",
             "search_symbols",
             "search_pattern",
-            "edit_symbol"
+            "edit_symbol",
+            "find_references"
         ]
         .iter()
         .all(|n| names.contains(n)),
@@ -118,6 +120,22 @@ fn initialize_list_and_call_tools() {
     assert!(
         written.contains("System.Console.WriteLine(1);"),
         "{written}"
+    );
+
+    // ワーカーがないので、識別子の一致で近似する
+    send(
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{
+        "name":"find_references","arguments":{"path":"Assets/Hello.cs","anchor":"Say"}}}),
+    );
+    let refs = recv();
+    let refs = refs["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        refs.starts_with("[STATUS:LOADING_FALLBACK layer=1"),
+        "{refs}"
+    );
+    assert!(
+        refs.contains("Assets/Hello.cs:1 | M:Demo.Hello.Say()#"),
+        "{refs}"
     );
 
     send(

@@ -19,6 +19,8 @@ pub struct Context {
     pub cache: FileCache,
     /// 書き込みは 1 つずつ行う（読み込みから置き換えまでを直列にする。仕様 3.3 の単一ライター）。
     pub write_lock: std::sync::Mutex<()>,
+    /// 第2層のワーカー。なければ第1層だけで答える。
+    pub worker: Option<crate::worker::WorkerClient>,
 }
 
 impl Context {
@@ -28,6 +30,7 @@ impl Context {
             workspace,
             cache: FileCache::default(),
             write_lock: std::sync::Mutex::new(()),
+            worker: None,
         }
     }
 }
