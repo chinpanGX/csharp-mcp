@@ -122,6 +122,26 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task ExtensionMethodCanBeSearchedFromItsCallSite()
+    {
+        const string path = "Assets/Ext.cs";
+        _p.Write(path, """
+            public static class Ext
+            {
+                public static void Poke(this int value) {}
+                static void Run(int n) { n.Poke(); Ext.Poke(n); }
+            }
+            """);
+        _host.FilesChanged([path]);
+
+        var fromDeclaration = await Find(path, "Poke", occurrence: 1);
+        var fromCall = await Find(path, "Poke", occurrence: 2);
+
+        Assert.Equal(3, fromDeclaration.References.Count);
+        Assert.Equal(Show(fromDeclaration), Show(fromCall));
+    }
+
+    [Fact]
     public async Task ResultsAreSortedByPathThenPosition()
     {
         var r = await Find(Sample.HealthPath, "Current");

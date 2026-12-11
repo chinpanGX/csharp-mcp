@@ -102,7 +102,7 @@ internal static class ReferenceFinder
             {
                 // FindReferencesAsync は階層を上下にたどる（同じインターフェースの別の実装なども含む）。
                 // 元のシンボルと、その上（実装・オーバーライド元）と下（実装・オーバーライド先）だけを残す。
-                if (!related.Contains(referenced.Definition.OriginalDefinition))
+                if (!related.Contains(Key(referenced.Definition)))
                 {
                     continue;
                 }
@@ -156,14 +156,14 @@ internal static class ReferenceFinder
     /// 参照を返すシンボルの集まり。型ならその型とコンストラクタ（new の位置はコンストラクタの参照として返るため）。
     /// メンバーなら、それ自身、オーバーライド元・実装しているインターフェースのメンバー、実装・オーバーライド先。
     /// </summary>
-    static async Task<HashSet<ISymbol>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
+    static async Task<HashSet<object>> RelatedSymbolsAsync(ISymbol symbol, Solution solution, CancellationToken ct)
     {
-        var set = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { symbol.OriginalDefinition };
+        var set = new HashSet<object> { Key(symbol) };
         if (symbol is INamedTypeSymbol type)
         {
             foreach (var ctor in type.OriginalDefinition.Constructors)
             {
-                set.Add(ctor);
+                set.Add(Key(ctor));
             }
             return set;
         }
@@ -173,17 +173,34 @@ internal static class ReferenceFinder
         }
         for (var s = Overridden(symbol); s is not null; s = Overridden(s))
         {
-            set.Add(s.OriginalDefinition);
+            set.Add(Key(s));
         }
         foreach (var s in await SymbolFinder.FindImplementedInterfaceMembersAsync(symbol, solution, cancellationToken: ct))
         {
-            set.Add(s.OriginalDefinition);
+            set.Add(Key(s));
         }
         foreach (var s in await FindImplementationsAsync(symbol, solution, ct))
         {
-            set.Add(s.OriginalDefinition);
+            set.Add(Key(s));
         }
         return set;
+    }
+
+    /// <summary>
+    /// 同じシンボルかを比べるためのキー。参照のそろい方がプロジェクトごとに違うと、Roslyn は同じメンバーを
+    /// プロジェクトごとに別のシンボルとして表すので、シンボルそのものではなく ID で比べる。
+    /// </summary>
+    static object Key(ISymbol symbol)
+    {
+        // value.Method() の形で呼んだ拡張メソッドは、宣言とは別のシンボルになる
+        var s = ((symbol as IMethodSymbol)?.ReducedFrom ?? symbol).OriginalDefinition;
+        if (s.GetDocumentationCommentId() is not { Length: > 0 } id)
+        {
+            return s; // ローカル変数など。プロジェクトをまたがない
+        }
+        // ソースの型は、名前が同じ別プロジェクトの型と区別する。DLL の型はアセンブリ名が参照のしかたで変わる
+        // （object は mscorlib にも netstandard にもある）ので、名前だけで比べる
+        return (s.Locations.Any(l => l.IsInSource) ? s.ContainingAssembly?.Name : null, id);
     }
 
     static ISymbol? Overridden(ISymbol symbol) => symbol switch
