@@ -2,7 +2,9 @@
 //!
 //! - 除外フォルダ（Library、Temp、隠しフォルダ、`~` で終わるフォルダなど）の変更は無視する
 //! - 変更はデバウンスしてまとめて送る（既定 300ms）
-//! - ルート直下の .csproj と、.asmdef が変わったら、ワーカーに読み直しを頼む（Unity の再生成）
+//! - Assets/ と Packages/ を再帰的に、ルート直下を再帰なしで監視する（Library/ の大量の変更を OS のバッファに入れない）
+//! - フォルダが消えた・移動したときはフォルダのパスを送り、ワーカーが中の .cs を確かめる
+//! - ルート直下の .csproj が変わったら、ワーカーに読み直しを頼む（Unity の再生成）
 //! - 監視が取りこぼした（バッファあふれなど）ときも、ワーカーに読み直しを頼む
 //! - `edit_symbol` が書いた直後の、同じ内容の変更通知は無視する（自分の書き込み）
 
@@ -17,6 +19,9 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use crate::tools::Context;
 use crate::workspace::EXCLUDED_DIRS;
 
+/// 再帰的に監視するフォルダ（Unity の C# はこの中にある）。
+const WATCHED_DIRS: &[&str] = &["Assets", "Packages"];
+
 /// 既定のデバウンス時間。
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(300);
 /// 変更が続いても、この時間ごとには送る。
@@ -26,11 +31,14 @@ const MAX_DELAY: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathKind {
     Source,
-    /// ルート直下の .csproj、または .asmdef（プロジェクト構成の変更）。
+    /// ルート直下の .csproj（Unity が作り直した）。
     Project,
+    /// それ以外（フォルダかもしれない）。消えたり名前が変わったりしたときだけ、ワーカーに確かめさせる。
+    Other,
 }
 
 /// `path` が監視の対象なら、その種類とルートからの相対パス（区切りは /）。
+/// 除外フォルダの中、.meta、書き込み用の一時ファイルは None。
 pub fn classify(root: &Path, path: &Path) -> Option<(PathKind, String)> {
     let rel = path.strip_prefix(root).ok()?;
     let parts: Vec<&str> = rel
@@ -41,18 +49,19 @@ pub fn classify(root: &Path, path: &Path) -> Option<(PathKind, String)> {
         })
         .collect::<Option<_>>()?;
     let (file, dirs) = parts.split_last()?;
-    for d in dirs {
-        if d.starts_with('.') || d.ends_with('~') || EXCLUDED_DIRS.contains(d) {
-            return None;
-        }
+    let excluded = |d: &&str| d.starts_with('.') || d.ends_with('~') || EXCLUDED_DIRS.contains(d);
+    if dirs.iter().any(excluded) || excluded(file) {
+        return None;
     }
     let lower = file.to_ascii_lowercase();
     let kind = if lower.ends_with(".cs") {
         PathKind::Source
-    } else if lower.ends_with(".asmdef") || (dirs.is_empty() && lower.ends_with(".csproj")) {
+    } else if dirs.is_empty() && lower.ends_with(".csproj") {
         PathKind::Project
-    } else {
+    } else if lower.ends_with(".meta") || lower.ends_with(".tmp") {
         return None;
+    } else {
+        PathKind::Other
     };
     Some((kind, parts.join("/")))
 }
@@ -60,6 +69,7 @@ pub fn classify(root: &Path, path: &Path) -> Option<(PathKind, String)> {
 /// デバウンス中に集めた変更。
 #[derive(Debug, Default)]
 pub struct Batch {
+    /// ワーカーに確かめさせるパス（.cs ファイル、または消えた・名前が変わったフォルダ）。
     pub sources: BTreeSet<String>,
     /// プロジェクト構成が変わった、または取りこぼした。ワーカーに読み直しを頼む。
     pub reload: bool,
@@ -72,8 +82,20 @@ impl Batch {
 
     pub fn add_event(&mut self, root: &Path, event: &notify::Event) {
         if event.need_rescan() {
-            self.reload = true;
+            // 除外フォルダの中の取りこぼしは無視する（パスがなければルート全体とみなす）
+            let relevant = event.paths.is_empty()
+                || event
+                    .paths
+                    .iter()
+                    .any(|p| p == root || classify(root, p).is_some());
+            if relevant {
+                self.reload = true;
+            }
         }
+        let moved_or_removed = matches!(
+            event.kind,
+            EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))
+        );
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }
@@ -83,13 +105,18 @@ impl Batch {
                     self.sources.insert(rel);
                 }
                 Some((PathKind::Project, _)) => self.reload = true,
-                None => {}
+                // フォルダごと消えた・移動したときは、フォルダのパスしか届かない
+                Some((PathKind::Other, rel)) if moved_or_removed => {
+                    self.sources.insert(rel);
+                }
+                _ => {}
             }
         }
     }
 }
 
 /// まとめた変更を、キャッシュとワーカーに知らせる。自分の書き込みは除く。
+/// 読み直すときも、同じまとまりの変更を後から送る（読み直しで、csproj にまだない新しいファイルが消えないように）。
 pub fn deliver(ctx: &Context, batch: Batch) {
     let root = ctx.guard.root().to_path_buf();
     let mut changed = Vec::new();
@@ -105,7 +132,8 @@ pub fn deliver(ctx: &Context, batch: Batch) {
     };
     if batch.reload {
         worker.notify("reload", serde_json::Value::Null);
-    } else if !changed.is_empty() {
+    }
+    if !changed.is_empty() {
         worker.notify("filesChanged", serde_json::json!({ "paths": changed }));
     }
 }
@@ -122,7 +150,15 @@ pub fn start(ctx: Arc<Context>, debounce: Duration) -> notify::Result<WatchHandl
     let mut watcher = notify::recommended_watcher(move |res| {
         let _ = tx.send(res);
     })?;
-    watcher.watch(&root, RecursiveMode::Recursive)?;
+    // Library/ などを OS の通知バッファに入れないよう、C# があるフォルダだけを再帰的に監視する
+    // （Windows のバッファあふれは通知されないため）。ルート直下は csproj のために再帰なしで監視する。
+    watcher.watch(&root, RecursiveMode::NonRecursive)?;
+    for dir in WATCHED_DIRS {
+        let d = root.join(dir);
+        if d.is_dir() {
+            watcher.watch(&d, RecursiveMode::Recursive)?;
+        }
+    }
     std::thread::Builder::new()
         .name("csharp-mcp-watch".to_string())
         .spawn(move || {
@@ -206,31 +242,26 @@ mod tests {
     fn classifies_sources_and_project_files() {
         let root = Path::new("/p");
         let c = |p: &str| classify(root, &root.join(p));
+        let kind = |p: &str| c(p).map(|x| x.0);
         assert_eq!(
             c("Assets/A.cs"),
             Some((PathKind::Source, "Assets/A.cs".to_string()))
         );
-        assert_eq!(
-            c("Packages/com.x/B.CS").map(|x| x.0),
-            Some(PathKind::Source)
-        );
-        assert_eq!(
-            c("Assembly-CSharp.csproj").map(|x| x.0),
-            Some(PathKind::Project)
-        );
-        assert_eq!(
-            c("Assets/Game/Game.asmdef").map(|x| x.0),
-            Some(PathKind::Project)
-        );
-        assert_eq!(c("Assets/Sub/X.csproj"), None); // ルート直下だけ
+        assert_eq!(kind("Packages/com.x/B.CS"), Some(PathKind::Source));
+        assert_eq!(kind("Assembly-CSharp.csproj"), Some(PathKind::Project));
+        // asmdef の変更では読み直さない（Unity が csproj を作り直したときに読み直す）
+        assert_eq!(kind("Assets/Game/Game.asmdef"), Some(PathKind::Other));
+        assert_eq!(kind("Assets/Sub/X.csproj"), Some(PathKind::Other)); // ルート直下だけ
+        assert_eq!(kind("Assets/Game.Core"), Some(PathKind::Other));
+        assert_eq!(c("Assets/A.cs.meta"), None);
+        assert_eq!(c("Assets/.A.cs.1.csharp-mcp.tmp"), None);
         assert_eq!(c("Library/PackageCache/x/A.cs"), None);
         assert_eq!(c("Temp/A.cs"), None);
         assert_eq!(c(".git/A.cs"), None);
         assert_eq!(c("Assets/Samples~/A.cs"), None);
-        assert_eq!(c("Assets/A.cs.meta"), None);
+        assert_eq!(c("Library"), None);
         assert_eq!(classify(root, Path::new("/other/A.cs")), None);
     }
-
     #[test]
     fn batch_collects_sources_and_reload_requests() {
         let root = Path::new("/p");
@@ -249,6 +280,14 @@ mod tests {
         b.add_event(root, &ev(EventKind::Any, "Library/B.cs"));
         assert_eq!(b.sources.len(), 1);
         assert!(!b.reload);
+        // 除外フォルダの中の取りこぼしは無視する
+        b.add_event(
+            root,
+            &notify::Event::new(EventKind::Other)
+                .add_path(root.join("Library/Artifacts"))
+                .set_flag(notify::event::Flag::Rescan),
+        );
+        assert!(!b.reload);
         b.add_event(
             root,
             &notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan),
@@ -256,6 +295,33 @@ mod tests {
         assert!(b.reload);
     }
 
+    #[test]
+    fn removed_or_renamed_folders_are_sent_for_resync() {
+        use notify::event::{ModifyKind, RemoveKind, RenameMode};
+        let root = Path::new("/p");
+        let mut b = Batch::default();
+        let ev = |kind, p: &str| notify::Event::new(kind).add_path(root.join(p));
+        b.add_event(root, &ev(EventKind::Remove(RemoveKind::Any), "Assets/Old"));
+        b.add_event(
+            root,
+            &ev(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                "Assets/Game.Core",
+            ),
+        );
+        // 内容の変更だけなら、.cs 以外は送らない
+        b.add_event(
+            root,
+            &ev(EventKind::Modify(ModifyKind::Any), "Assets/Tex.png"),
+        );
+        b.add_event(
+            root,
+            &ev(EventKind::Remove(RemoveKind::Any), "Assets/Old.meta"),
+        );
+        let got: Vec<&str> = b.sources.iter().map(String::as_str).collect();
+        assert_eq!(got, ["Assets/Game.Core", "Assets/Old"]);
+        assert!(!b.reload);
+    }
     #[tokio::test]
     async fn deliver_skips_own_writes_and_sends_reload() {
         let d = tempfile::tempdir().unwrap();
@@ -288,12 +354,20 @@ mod tests {
             serde_json::json!(["Assets/Mine.cs"])
         );
 
-        let b = Batch {
+        // 読み直しのあとに、同じまとまりの変更も送る（読み直しで消えないように）
+        let mut b = Batch {
             reload: true,
             ..Batch::default()
         };
+        b.sources.insert("Assets/Theirs.cs".to_string());
         deliver(&ctx, b);
         assert_eq!(next(&mut rx).await["method"], "reload");
+        let after = next(&mut rx).await;
+        assert_eq!(after["method"], "filesChanged");
+        assert_eq!(
+            after["params"]["paths"],
+            serde_json::json!(["Assets/Theirs.cs"])
+        );
     }
 
     #[tokio::test]

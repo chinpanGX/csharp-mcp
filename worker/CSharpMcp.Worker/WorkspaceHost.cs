@@ -35,18 +35,43 @@ public sealed class WorkspaceHost
     State? _state;
     Task _changes = Task.CompletedTask;
 
+    /// <summary>csproj になく、<see cref="FilesChanged"/> で暫定的に足したファイル（ルートからの相対）。</summary>
+    readonly HashSet<string> _looseFiles = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
     public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
 
     /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
+    /// 読み直しで失敗したとき（Unity が csproj を書き直している最中など）は、前のワークスペースを使い続ける。
+    /// csproj にまだない新しいファイル（<see cref="FilesChanged"/> で足したもの）は、読み直したあとも足し直す。
     public LoadStatus Load(string root)
     {
         lock (_writeGate)
         {
             root = Path.GetFullPath(root);
             var (workspace, status) = Build(root);
+            var previous = _state;
+            if (workspace is null)
+            {
+                if (previous is null)
+                {
+                    return status;
+                }
+                return new LoadStatus(
+                    "degraded",
+                    previous.Workspace.CurrentSolution.ProjectIds.Count,
+                    previous.Workspace.CurrentSolution.Projects.Sum(p => p.DocumentIds.Count),
+                    0,
+                    [$"reload failed ({status.Message}); still using the previous projects"]);
+            }
             // 古いワークスペースは、まだ使っている要求があるかもしれないので Dispose しない（GC に任せる）。
-            Volatile.Write(ref _state, workspace is null ? null : new State(workspace, root));
+            Volatile.Write(ref _state, new State(workspace, root));
+            var loose = _looseFiles.ToList();
+            _looseFiles.Clear();
+            if (loose.Count > 0)
+            {
+                FilesChanged(loose);
+            }
             return status;
         }
     }
@@ -223,7 +248,7 @@ public sealed class WorkspaceHost
             }
             var workspace = state.Workspace;
             var solution = workspace.CurrentSolution;
-            foreach (var rel in relativePaths)
+            foreach (var rel in ExpandDirectories(solution, state.Root, relativePaths))
             {
                 var full = FullPath(state.Root, rel);
                 var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
@@ -242,10 +267,15 @@ public sealed class WorkspaceHost
                         if (project is not null)
                         {
                             solution = solution.AddDocument(CreateDocument(project.Id, full));
+                            _looseFiles.Add(rel);
                         }
                     }
+                    if (!exists)
+                    {
+                        _looseFiles.Remove(rel);
+                    }
                 }
-                catch (IOException e)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
                 }
@@ -253,6 +283,59 @@ public sealed class WorkspaceHost
             if (!workspace.TryApplyChanges(solution))
             {
                 Console.Error.WriteLine("csharp-mcp-worker: failed to apply file changes");
+            }
+        }
+    }
+
+    /// <summary>
+    /// フォルダのパスを、その中の .cs に広げる。消えたフォルダは、その下にあったドキュメントのパスにする
+    /// （フォルダごと消したり移動したりすると、監視からはフォルダのパスしか届かない）。
+    /// </summary>
+    static IEnumerable<string> ExpandDirectories(Solution solution, string root, IEnumerable<string> relativePaths)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in relativePaths)
+        {
+            var full = FullPath(root, rel);
+            IEnumerable<string> expanded;
+            if (Directory.Exists(full))
+            {
+                try
+                {
+                    expanded = Directory.EnumerateFiles(full, "*.cs", SearchOption.AllDirectories)
+                        .Select(f => RelativePath(root, f))
+                        .OfType<string>()
+                        .ToList();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"csharp-mcp-worker: cannot list {rel}: {e.Message}");
+                    expanded = [];
+                }
+            }
+            else if (!File.Exists(full) && FindDocuments(solution, full).Any() is false)
+            {
+                var prefix = full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                expanded = solution.Projects
+                    .SelectMany(p => p.Documents)
+                    .Select(d => d.FilePath)
+                    .OfType<string>()
+                    .Where(f => f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Select(f => RelativePath(root, f))
+                    .OfType<string>()
+                    .Append(rel)
+                    .ToList();
+            }
+            else
+            {
+                expanded = [rel];
+            }
+            foreach (var e in expanded)
+            {
+                if (seen.Add(e))
+                {
+                    yield return e;
+                }
             }
         }
     }
@@ -336,8 +419,6 @@ public sealed class WorkspaceHost
         }
     }
 
-    /// <summary>読み込んだときのルート。まだなら null。</summary>
-    public string? LoadedRoot => Volatile.Read(ref _state)?.Root;
 
     internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
 

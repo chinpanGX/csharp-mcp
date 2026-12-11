@@ -72,26 +72,10 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         if (method == "reload")
         {
             // csproj や asmdef が変わった（Unity が作り直した）、または監視が取りこぼした。読み直す。
-            var root = Volatile.Read(ref _root);
-            if (root is null)
+            if (Volatile.Read(ref _root) is { } root)
             {
-                return;
+                EnqueueLoad(root);
             }
-            _host.Enqueue(() =>
-            {
-                WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, [])).GetAwaiter().GetResult();
-                LoadStatus status;
-                try
-                {
-                    status = _host.Load(root);
-                }
-                catch (Exception e)
-                {
-                    Console.Error.WriteLine($"csharp-mcp-worker: reload failed: {e}");
-                    status = new LoadStatus("failed", 0, 0, 0, [], $"{e.GetType().Name}: {e.Message}");
-                }
-                WriteStatusAsync(status).GetAwaiter().GetResult();
-            }, "reload");
             return;
         }
         if (method != "filesChanged")
@@ -150,9 +134,15 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         }
         Volatile.Write(ref _root, root);
         // 読み込みは裏で進める（初回コンパイルは数秒かかる）。状態は status 通知で知らせる。
-        _ = Task.Run(async () =>
+        // 読み込みも変更と同じ列に並べる（読み込み中に届いた filesChanged や reload は、その後に行う）。
+        EnqueueLoad(root);
+        return new { version = Version };
+    }
+
+    void EnqueueLoad(string root) =>
+        _host.Enqueue(() =>
         {
-            await WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, []));
+            WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, [])).GetAwaiter().GetResult();
             LoadStatus status;
             try
             {
@@ -163,10 +153,8 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
                 Console.Error.WriteLine($"csharp-mcp-worker: load failed: {e}");
                 status = new LoadStatus("failed", 0, 0, 0, [], $"{e.GetType().Name}: {e.Message}");
             }
-            await WriteStatusAsync(status);
-        });
-        return new { version = Version };
-    }
+            WriteStatusAsync(status).GetAwaiter().GetResult();
+        }, "load");
 
     async Task<object> FindReferencesAsync(JsonObject parameters)
     {

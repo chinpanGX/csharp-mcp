@@ -176,6 +176,52 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
+    public void RemovedFolderRemovesItsDocuments()
+    {
+        Directory.Delete(Path.Combine(_p.Root, "Assets", "Core"), recursive: true);
+
+        _host.FilesChanged(["Assets/Core"]);
+
+        Assert.DoesNotContain(_host.Solution!.Projects.SelectMany(p => p.Documents), d => d.Name == "Health.cs");
+    }
+
+    [Fact]
+    public void MovedFolderAddsItsFiles()
+    {
+        _p.Write("Assets/Moved/Deep/Shield.cs", "public class Shield {}");
+
+        _host.FilesChanged(["Assets/Moved"]);
+
+        Assert.Contains(_host.Solution!.Projects.SelectMany(p => p.Documents), d => d.Name == "Shield.cs");
+    }
+
+    [Fact]
+    public void ReloadKeepsFilesNotYetInAnyCsproj()
+    {
+        _p.Write("Assets/Loose.cs", "public class Loose {}");
+        _host.FilesChanged(["Assets/Loose.cs"]);
+
+        _host.Load(_p.Root);
+
+        Assert.Contains(_host.Solution!.Projects.SelectMany(p => p.Documents), d => d.Name == "Loose.cs");
+    }
+
+    [Fact]
+    public void FailedReloadKeepsThePreviousWorkspace()
+    {
+        foreach (var csproj in Directory.GetFiles(_p.Root, "*.csproj"))
+        {
+            File.Delete(csproj);
+        }
+
+        var status = _host.Load(_p.Root);
+
+        Assert.Equal("degraded", status.State);
+        Assert.Contains(status.Warnings, w => w.Contains("previous", StringComparison.Ordinal));
+        Assert.NotNull(_host.Solution);
+    }
+
+    [Fact]
     public async Task DeletedFilesAreRemoved()
     {
         File.Delete(Path.Combine(_p.Root, Sample.PlayerPath));
