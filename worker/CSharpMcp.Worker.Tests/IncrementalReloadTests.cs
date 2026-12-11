@@ -138,6 +138,7 @@ public class IncrementalReloadTests : IDisposable
         {
             File.Delete(t.FullPath("Game.Core.csproj"));
         },
+        ["broken csproj added"] = t => t._p.Write("Broken.csproj", "<Project>"),
         ["csproj broken"] = t => t._p.Write("Game.Core.csproj", "<Project>"),
     };
 
