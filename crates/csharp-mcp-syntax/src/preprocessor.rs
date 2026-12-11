@@ -53,6 +53,35 @@ pub struct Masked {
     pub inactive_branches: usize,
     /// 対応の取れていないディレクティブ。
     pub issues: Vec<Issue>,
+    /// 採用された条件分岐の範囲（シンボルへの `[#if ...]` 注記用）。
+    pub regions: Vec<Region>,
+}
+
+/// 採用された条件分岐 1 つ分の範囲。行は 0 始まりで、`start..end`（ディレクティブ行を含まない）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Region {
+    pub start: usize,
+    pub end: usize,
+    /// この分岐が採用される条件式。例: `UNITY_EDITOR`、`!DEBUG && UNITY_IOS`（`#else` は前の条件の否定）
+    pub label: String,
+}
+
+impl Masked {
+    /// 指定行（0 始まり）を囲む採用分岐の条件を、外側から `&&` でつないだ注記（例: `#if UNITY_EDITOR && ODIN`）。
+    pub fn condition_at(&self, line: usize) -> Option<String> {
+        let mut enclosing: Vec<&Region> = self
+            .regions
+            .iter()
+            .filter(|r| r.start <= line && line < r.end)
+            .collect();
+        if enclosing.is_empty() {
+            return None;
+        }
+        // 外側（範囲が広い）から順に並べる。
+        enclosing.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+        let conds: Vec<&str> = enclosing.iter().map(|r| r.label.as_str()).collect();
+        Some(format!("#if {}", conds.join(" && ")))
+    }
 }
 
 /// `#if` の入れ子 1 段分の状態。
@@ -62,6 +91,10 @@ struct Frame {
     any_taken: bool,
     seen_else: bool,
     line: usize,
+    /// 採用中の分岐の (開始行, 条件式)。
+    open: Option<(usize, String)>,
+    /// これまでの分岐の条件（`#elif` / `#else` の注記で否定して使う）。
+    prev: Vec<String>,
 }
 
 /// 有効な分岐の中で、行をまたいで続く字句の状態。
@@ -83,6 +116,7 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
     let mut inactive_branches = 0;
     let mut stack: Vec<Frame> = Vec::new();
     let mut lex = Lex::Code;
+    let mut regions = Vec::new();
 
     let mut pos = 0;
     while pos < source.len() {
@@ -109,6 +143,8 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                     any_taken: taken,
                     seen_else: false,
                     line: line_no,
+                    open: taken.then(|| (line_no + 1, cond_text(&rest))),
+                    prev: vec![cond_text(&rest)],
                 });
                 if !taken {
                     inactive_branches += 1;
@@ -122,6 +158,13 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                         kind: IssueKind::Unmatched,
                     }),
                     Some(top) => {
+                        if let Some((start, label)) = top.open.take() {
+                            regions.push(Region {
+                                start,
+                                end: line_no,
+                                label,
+                            });
+                        }
                         if top.seen_else {
                             issues.push(Issue {
                                 line: line_no,
@@ -134,6 +177,14 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                         top.branch_active = taken;
                         top.any_taken |= taken;
                         top.seen_else |= d == Directive::Else;
+                        let mut parts: Vec<String> = top.prev.iter().map(|c| negate(c)).collect();
+                        if d == Directive::Elif {
+                            parts.push(group(&cond_text(&rest)));
+                            top.prev.push(cond_text(&rest));
+                        }
+                        if taken {
+                            top.open = Some((line_no + 1, parts.join(" && ")));
+                        }
                         if !taken {
                             inactive_branches += 1;
                         }
@@ -142,11 +193,20 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
                 LineKind::Directive
             }
             Some((Directive::Endif, _)) => {
-                if stack.pop().is_none() {
-                    issues.push(Issue {
+                match stack.pop() {
+                    None => issues.push(Issue {
                         line: line_no,
                         kind: IssueKind::Unmatched,
-                    });
+                    }),
+                    Some(top) => {
+                        if let Some((start, label)) = top.open {
+                            regions.push(Region {
+                                start,
+                                end: line_no,
+                                label,
+                            });
+                        }
+                    }
                 }
                 LineKind::Directive
             }
@@ -184,12 +244,54 @@ pub fn mask_inactive(source: &[u8], defines: &HashSet<String>) -> Masked {
         line: f.line,
         kind: IssueKind::Unclosed,
     }));
+    // 閉じられていない分岐はファイル末尾までとする。
+    for f in stack {
+        if let Some((start, label)) = f.open {
+            regions.push(Region {
+                start,
+                end: lines.len(),
+                label,
+            });
+        }
+    }
 
     Masked {
         source: out,
         lines,
         inactive_branches,
         issues,
+        regions,
+    }
+}
+
+/// 注記用の条件式。後ろの `//` コメントを落とし、空白を 1 つにまとめる。
+fn cond_text(rest: &str) -> String {
+    let cond = rest.split("//").next().unwrap_or("");
+    cond.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 単独の識別子（`!` 付きを含む）か。
+fn is_atom(c: &str) -> bool {
+    let c = c.strip_prefix('!').unwrap_or(c);
+    !c.is_empty() && c.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+}
+
+/// `&&` でつなぐときに必要ならかっこで囲む。
+fn group(c: &str) -> String {
+    if is_atom(c) {
+        c.to_string()
+    } else {
+        format!("({c})")
+    }
+}
+
+fn negate(c: &str) -> String {
+    if let Some(inner) = c.strip_prefix('!').filter(|i| is_atom(i)) {
+        inner.to_string()
+    } else if is_atom(c) {
+        format!("!{c}")
+    } else {
+        format!("!({c})")
     }
 }
 
@@ -639,6 +741,28 @@ mod tests {
         let (out, m) = mask(src, &[]);
         assert!(out.contains("class B"));
         assert!(m.issues.is_empty());
+    }
+
+    #[test]
+    fn records_taken_regions_for_annotations() {
+        let src = "a\n#if UNITY_EDITOR // editor only\nb\n#if X\nc\n#else\nd\n#endif\n#endif\ne\n";
+        let (_, m) = mask(src, &["UNITY_EDITOR"]);
+        assert_eq!(m.condition_at(0), None);
+        assert_eq!(m.condition_at(2).as_deref(), Some("#if UNITY_EDITOR"));
+        assert_eq!(m.condition_at(4).as_deref(), Some("#if UNITY_EDITOR"));
+        assert_eq!(m.condition_at(6).as_deref(), Some("#if UNITY_EDITOR && !X"));
+        assert_eq!(m.condition_at(9), None);
+
+        // #elif は前の条件の否定とつなぐ。式はかっこで囲む。
+        let src = "#if A || B\nx\n#elif C\ny\n#else\nz\n#endif\n";
+        let (_, m) = mask(src, &["C"]);
+        assert_eq!(m.condition_at(3).as_deref(), Some("#if !(A || B) && C"));
+        let (_, m) = mask(src, &[]);
+        assert_eq!(m.condition_at(5).as_deref(), Some("#if !(A || B) && !C"));
+
+        // 閉じられていない #if はファイル末尾まで
+        let (_, m) = mask("#if A\nx\n", &["A"]);
+        assert_eq!(m.condition_at(1).as_deref(), Some("#if A"));
     }
 
     #[test]

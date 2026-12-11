@@ -9,3 +9,13 @@ description = "Fast, token-efficient MCP server for C# code search in Unity proj
 
 [dependencies]
 csharp-mcp-syntax.workspace = true
+dunce = "1.0.5"
+quick-xml = "0.42"
+rmcp = { version = "3.13", features = ["server", "transport-io", "macros"] }
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
