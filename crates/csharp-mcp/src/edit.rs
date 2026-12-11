@@ -1507,9 +1507,19 @@ namespace Game
 
     #[test]
     fn replace_member_allows_balanced_if_inside_the_body() {
-        let src = "class A\n{\n    void F()\n    {\n#if UNITY_EDITOR\n        a();\n#endif\n    }\n}\n";
+        let src =
+            "class A\n{\n    void F()\n    {\n#if UNITY_EDITOR\n        a();\n#endif\n    }\n}\n";
         let (d, ctx) = setup_src(src);
-        edit(&ctx, EditAction::ReplaceMember, "F", Some("void F() { b(); }")).unwrap();
-        assert_eq!(read(&d, "Assets/Player.cs"), "class A\n{\n    void F() { b(); }\n}\n");
+        edit(
+            &ctx,
+            EditAction::ReplaceMember,
+            "F",
+            Some("void F() { b(); }"),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&d, "Assets/Player.cs"),
+            "class A\n{\n    void F() { b(); }\n}\n"
+        );
     }
 }
