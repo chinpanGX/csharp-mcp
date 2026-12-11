@@ -13,6 +13,8 @@ OPTIONS:
     --solution <PATH>     .csproj or .sln to use for preprocessor symbols (relative to root)
     --read-only           Reject every write
     --allow-write <DIR>   Also allow writes under DIR (repeatable; default writable area is Assets/)
+    --worker <PATH>       C# worker for semantic tools (default: $CSHARP_MCP_WORKER, then
+                          csharp-mcp-worker next to this executable)
     -h, --help            Print this help
     -V, --version         Print version
 ";
@@ -23,6 +25,7 @@ pub struct Options {
     pub solution: Option<PathBuf>,
     pub read_only: bool,
     pub allow_write: Vec<PathBuf>,
+    pub worker: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +50,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
         solution: None,
         read_only: false,
         allow_write: Vec::new(),
+        worker: None,
     };
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -70,6 +74,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
             "--allow-write" => opts
                 .allow_write
                 .push(PathBuf::from(value("--allow-write")?)),
+            "--worker" => opts.worker = Some(PathBuf::from(value("--worker")?)),
             "--read-only" if inline.is_none() => opts.read_only = true,
             other => return Err(format!("unknown argument: {other}\n\n{USAGE}")),
         }
@@ -105,6 +110,8 @@ mod tests {
             "--allow-write",
             "Packages/com.example",
             "--allow-write=Tools",
+            "--worker",
+            "/w/csharp-mcp-worker",
         ]))
         .unwrap() else {
             panic!()
@@ -113,6 +120,16 @@ mod tests {
         assert_eq!(o.solution, Some(PathBuf::from("Game.sln")));
         assert!(o.read_only);
         assert_eq!(o.write_roots().len(), 3);
+        assert_eq!(o.worker, Some(PathBuf::from("/w/csharp-mcp-worker")));
+    }
+
+    #[test]
+    fn worker_is_unset_by_default() {
+        let Command::Run(o) = parse(args(&[])).unwrap() else {
+            panic!()
+        };
+        assert_eq!(o.worker, None);
+        assert!(parse(args(&["--worker"])).is_err());
     }
 
     #[test]
