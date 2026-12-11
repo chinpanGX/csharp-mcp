@@ -30,9 +30,16 @@ public sealed class WorkspaceHost
     /// <summary>ワークスペースとルート。いっしょに差し替える。</summary>
     sealed record State(AdhocWorkspace Workspace, string Root);
 
+    /// <summary>
+    /// 最後に成功した <see cref="Build"/> が読んだ csproj の形（<see cref="Shape"/>）と、その結果。
+    /// 形が同じ間は、ドキュメントの更新だけで読み直せる。
+    /// </summary>
+    sealed record Built(string Shape, LoadStatus Status);
+
     readonly object _writeGate = new();
     readonly object _changesGate = new();
     State? _state;
+    Built? _built;
     Task _changes = Task.CompletedTask;
 
     /// <summary>csproj になく、<see cref="FilesChanged"/> で暫定的に足したファイル（ルートからの相対）。</summary>
@@ -42,6 +49,7 @@ public sealed class WorkspaceHost
     public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
 
     /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
+    /// 2 回目からは、csproj のファイルの一覧のほかに変わったものがなければ、変わったドキュメントだけを更新する。
     /// 読み直しで失敗したとき（Unity が csproj を書き直している最中など）は、前のワークスペースを使い続ける。
     /// csproj にまだない新しいファイル（<see cref="FilesChanged"/> で足したもの）は、読み直したあとも足し直す。
     public LoadStatus Load(string root)
@@ -49,8 +57,10 @@ public sealed class WorkspaceHost
         lock (_writeGate)
         {
             root = Path.GetFullPath(root);
-            var (workspace, status) = Build(root);
             var previous = _state;
+            var (workspace, status) = LoadIncrementally(root) is { } updated
+                ? (previous!.Workspace, updated)
+                : Build(root);
             if (workspace is null)
             {
                 if (previous is null)
@@ -76,20 +86,91 @@ public sealed class WorkspaceHost
         }
     }
 
-    static (AdhocWorkspace? Workspace, LoadStatus Status) Build(string root)
+    /// <summary>
+    /// csproj の形が前回と同じなら、今のワークスペースのドキュメントを csproj とディスクに合わせる。
+    /// 形が違う、または途中で失敗したら、何も変えずに null を返す（全体を作り直す）。
+    /// </summary>
+    LoadStatus? LoadIncrementally(string root)
     {
-        var csprojPaths = Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly)
-            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (csprojPaths.Count == 0)
+        if (_built is not { } built || _state is not { } state || state.Root != root)
         {
-            return (null, new LoadStatus("failed", 0, 0, 0, [],
-                "no .csproj found at the project root; regenerate project files in Unity (Preferences > External Tools)"));
+            return null;
         }
+        try
+        {
+            var (projects, warnings) = ReadCsprojs(root);
+            if (warnings.Count > 0 || Shape(projects) != built.Shape)
+            {
+                return null;
+            }
+            var solution = state.Workspace.CurrentSolution;
+            var count = 0;
+            foreach (var p in projects)
+            {
+                var project = solution.Projects.Single(x => x.FilePath == p.Path);
+                // 大文字小文字だけの改名を見逃さないように、ここでは区別する
+                var current = project.Documents.ToDictionary(d => d.FilePath!, StringComparer.Ordinal);
+                foreach (var path in ExistingSources(p))
+                {
+                    count++;
+                    if (!current.Remove(path, out var document))
+                    {
+                        solution = solution.AddDocument(CreateDocument(project.Id, path));
+                        continue;
+                    }
+                    var text = ReadText(path);
+                    if (!text.ContentEquals(document.GetTextAsync().GetAwaiter().GetResult()))
+                    {
+                        solution = solution.WithDocumentText(document.Id, text);
+                    }
+                }
+                solution = solution.RemoveDocuments([.. current.Values.Select(d => d.Id)]);
+            }
+            return state.Workspace.TryApplyChanges(solution) ? built.Status with { Documents = count } : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
-        var warnings = new List<string>();
+    /// <summary>
+    /// <see cref="Build"/> が csproj から読むもののうち、ソースファイルの一覧を除いたすべて。
+    /// ここに漏れがあると、変わったことに気づかず古い結果を返す。
+    /// </summary>
+    static string Shape(IReadOnlyList<UnityCsproj> projects)
+    {
+        var stamps = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Stamp(string path)
+        {
+            if (!stamps.TryGetValue(path, out var stamp))
+            {
+                var file = new FileInfo(path);
+                stamps[path] = stamp = file.Exists ? $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : path;
+            }
+            return stamp;
+        }
+        return string.Join('\n', projects.SelectMany(p => (IEnumerable<string>)
+        [
+            $"{p.Path}|{p.Name}|{p.AssemblyName}|{p.LangVersion}|{p.Nullable}|{p.AllowUnsafeBlocks}",
+            "defines", .. p.DefineConstants,
+            "dlls", .. p.HintPaths.Select(Stamp),
+            "projects", .. p.ProjectReferences,
+            "analyzers", .. p.Analyzers.Select(Stamp),
+        ]));
+    }
+
+    /// <summary>プロジェクトに入れるソースファイル。</summary>
+    static IEnumerable<string> ExistingSources(UnityCsproj project) =>
+        project.Compile.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>ルート直下の csproj を読む。読めなかったものは警告にする。</summary>
+    static (List<UnityCsproj> Projects, List<string> Warnings) ReadCsprojs(string root)
+    {
         var projects = new List<UnityCsproj>();
-        foreach (var path in csprojPaths)
+        var warnings = new List<string>();
+        foreach (var path in Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             try
             {
@@ -100,11 +181,24 @@ public sealed class WorkspaceHost
                 warnings.Add($"failed to read {Path.GetFileName(path)}: {e.Message}");
             }
         }
+        return (projects, warnings);
+    }
+
+    (AdhocWorkspace? Workspace, LoadStatus Status) Build(string root)
+    {
+        var (projects, warnings) = ReadCsprojs(root);
+        if (projects.Count == 0 && warnings.Count == 0)
+        {
+            return (null, new LoadStatus("failed", 0, 0, 0, [],
+                "no .csproj found at the project root; regenerate project files in Unity (Preferences > External Tools)"));
+        }
         if (projects.Count == 0)
         {
             return (null, new LoadStatus("failed", 0, 0, 0, Limit(warnings), "no .csproj could be read"));
         }
 
+        // DLL を開く前に控える。開いたあとに変わったら、次の読み直しで形が違うと分かる。
+        var shape = warnings.Count == 0 ? Shape(projects) : null;
         var ids = projects.ToDictionary(p => p.Path, p => ProjectId.CreateNewId(p.Name), StringComparer.OrdinalIgnoreCase);
         var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var analyzers = new Dictionary<string, AnalyzerFileReference>(StringComparer.OrdinalIgnoreCase);
@@ -113,9 +207,7 @@ public sealed class WorkspaceHost
         foreach (var p in projects)
         {
             var id = ids[p.Path];
-            var documents = p.Compile
-                .Where(File.Exists)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+            var documents = ExistingSources(p)
                 .Select(src => CreateDocument(id, src))
                 .ToList();
 
@@ -137,6 +229,10 @@ public sealed class WorkspaceHost
                     }
                     catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException)
                     {
+                        if (e is not BadImageFormatException)
+                        {
+                            shape = null; // 一時的に開けないだけかもしれないので、次は全体を作り直す
+                        }
                         missingReferences.Add(hint);
                         continue;
                     }
@@ -211,6 +307,7 @@ public sealed class WorkspaceHost
             infos.Sum(i => i.Documents.Count),
             missingReferences.Count,
             Limit(warnings));
+        _built = shape is null ? null : new Built(shape, status);
         return (workspace, status);
     }
 
