@@ -172,7 +172,7 @@ public sealed class WorkspaceHost
             }
             var parseOptions = new CSharpParseOptions(
                 languageVersion: langVersion,
-                documentationMode: DocumentationMode.None,
+                documentationMode: DocumentationMode.None, // cref を読むなら ReferenceFinder.FindByNameAsync も合わせる
                 preprocessorSymbols: p.DefineConstants);
             var nullable = p.Nullable is { } n && Enum.TryParse<NullableContextOptions>(n, ignoreCase: true, out var parsed)
                 ? parsed
