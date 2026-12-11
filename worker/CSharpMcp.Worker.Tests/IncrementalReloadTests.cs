@@ -270,6 +270,27 @@ public class IncrementalReloadTests : IDisposable
     }
 
     [Fact]
+    public void OldCompilationsAreReleased()
+    {
+        _host.Load(_p.Root);
+        var old = Compile();
+        _p.Write(Sample.HealthPath, Sample.Health + "// edited");
+        _host.FilesChanged([Sample.HealthPath]);
+        Compile();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(old.IsAlive);
+    }
+
+    // 呼び出し側のローカル変数に残らないように、別のメソッドにする
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    WeakReference Compile() =>
+        new(_host.Solution!.Projects.Single(p => p.Name == "Game.Core").GetCompilationAsync().GetAwaiter().GetResult());
+
+    [Fact]
     public void ReplacedTargetOfALinkedDllIsReadAgain()
     {
         var target = CopyDll("public class A {}");

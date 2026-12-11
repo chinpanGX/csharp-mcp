@@ -300,7 +300,9 @@ public sealed class WorkspaceHost
         }
 
         var workspace = new AdhocWorkspace();
-        workspace.AddSolution(SolutionInfo.Create(SolutionId.CreateNewId(), VersionStamp.Create(), projects: infos));
+        var solution = workspace.AddSolution(SolutionInfo.Create(SolutionId.CreateNewId(), VersionStamp.Create(), projects: infos));
+        // ワークスペースは最初の Solution を持ち続けるので、空にしておく。そのコンパイル結果が、編集したあとも解放されなくなる。
+        workspace.ClearSolution();
         var state = warnings.Count == 0 ? "ready" : "degraded";
         var status = new LoadStatus(
             state,
@@ -308,7 +310,7 @@ public sealed class WorkspaceHost
             infos.Sum(i => i.Documents.Count),
             missingReferences.Count,
             Limit(warnings));
-        return new State(workspace.CurrentSolution, root, shape, status);
+        return new State(solution, root, shape, status);
     }
 
     static IReadOnlyList<string> Limit(List<string> warnings)
