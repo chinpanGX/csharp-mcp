@@ -88,6 +88,11 @@ impl FileCache {
         Ok(entry)
     }
 
+    /// 書き換えたファイルの項目を捨てる（更新日時の粒度に頼らない）。
+    pub fn invalidate(&self, path: &Path) {
+        self.lock().remove(path);
+    }
+
     /// 起動時のキャッシュ作成が終わるまで待つ。
     fn wait_for_warm_up(&self) {
         drop(self.warming.lock().unwrap_or_else(|e| e.into_inner()));

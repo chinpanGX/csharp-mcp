@@ -3,10 +3,8 @@
 //! 標準入出力で MCP を話す。ログは標準エラーに出す（標準出力はプロトコル専用）。
 
 mod cli;
-// 書き込み系（resolve_write など）と message() は edit_symbol / get_diagnostics で使う。
-#[allow(dead_code)]
+mod edit;
 mod format;
-#[allow(dead_code)]
 mod paths;
 mod search;
 mod server;

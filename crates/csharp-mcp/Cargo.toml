@@ -9,6 +9,7 @@ description = "Fast, token-efficient MCP server for C# code search in Unity proj
 
 [dependencies]
 csharp-mcp-syntax.workspace = true
+tree-sitter.workspace = true
 dunce = "1.0.5"
 globset = "0.4"
 quick-xml = "0.42"

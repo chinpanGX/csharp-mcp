@@ -9,6 +9,7 @@ use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::edit::{self, EditAction, EditRequest};
 use crate::format::header;
 use crate::search::{self, KindFilter, PatternQuery, SymbolQuery};
 use crate::tools::{self, Context, OutlineOptions, VisibilityFilter};
@@ -61,6 +62,21 @@ pub struct SearchPatternParams {
     pub context_lines: Option<usize>,
     /// Maximum number of matching lines (default 50, max 200).
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct EditParams {
+    /// .cs file relative to the project root. Only Assets/ (and folders given with --allow-write) are writable.
+    pub path: String,
+    /// "replace_body", "replace_member", "insert_after", "insert_before", "delete_member" or "add_usings".
+    pub action: String,
+    /// Anchor of the target member from get_outline / search_symbols (not needed for add_usings).
+    pub anchor: Option<String>,
+    /// Optimistic lock: the 6-hex hash at the end of the anchor (for add_usings, the file_hash from get_outline).
+    pub expected_hash: String,
+    /// Code to insert or replace with. For replace_body, the statements without braces (or a full { } block).
+    /// For add_usings, namespaces separated by newlines or commas. Not needed for delete_member.
+    pub new_code: Option<String>,
 }
 
 #[derive(Clone)]
@@ -185,11 +201,30 @@ impl Server {
             .map_err(|e| e.to_string())??;
         Ok(self.with_startup_notes(out))
     }
+
+    #[tool(
+        name = "edit_symbol",
+        description = "Edit one member safely: replace its body or the whole declaration, insert a member before/after it, delete it, or add using directives. Line endings, BOM and indentation follow the file. The edit is refused if expected_hash is stale or if it would add a syntax error, and the file is then left untouched."
+    )]
+    async fn edit_symbol(&self, Parameters(p): Parameters<EditParams>) -> Result<String, String> {
+        let req = EditRequest {
+            path: p.path,
+            action: EditAction::parse(&p.action)?,
+            anchor: p.anchor,
+            expected_hash: p.expected_hash,
+            new_code: p.new_code,
+        };
+        let ctx = self.ctx.clone();
+        let out = tokio::task::spawn_blocking(move || edit::edit_symbol(&ctx, &req))
+            .await
+            .map_err(|e| e.to_string())??;
+        Ok(self.with_startup_notes(out))
+    }
 }
 
 #[tool_handler(
     router = self.tool_router,
     name = "csharp-mcp",
-    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need. Output is one entry per line; lines starting with [WARN:...] or [NOTE:...] describe problems or caveats."
+    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need, and edit_symbol to change one member using its anchor and hash. Output is one entry per line; lines starting with [WARN:...] or [NOTE:...] describe problems or caveats."
 )]
 impl ServerHandler for Server {}

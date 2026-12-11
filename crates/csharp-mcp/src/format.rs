@@ -26,21 +26,6 @@ pub fn escape(s: &str) -> String {
     out
 }
 
-/// 診断メッセージなどを最大 `max` 文字に切り詰める（超えたら末尾に `...`）。エスケープも行う。
-pub fn message(s: &str, max: usize) -> String {
-    let escaped = escape(s);
-    if escaped.chars().count() <= max {
-        return escaped;
-    }
-    let mut cut: String = escaped.chars().take(max).collect();
-    // `\|` や `\n` の途中で切らない。
-    if cut.ends_with('\\') {
-        cut.pop();
-    }
-    cut.push_str("...");
-    cut
-}
-
 /// 見出し行（`[KIND:CODE key=value ...]`）を組み立てる。
 pub fn header(kind: &str, code: &str, fields: &[(&str, String)]) -> String {
     let mut s = format!("[{kind}:{code}");
@@ -134,18 +119,6 @@ mod tests {
     #[test]
     fn escapes_to_a_single_line() {
         assert_eq!(escape("  a\r\nb\nc\rd\te|f  "), "a\\nb\\nc\\nd e\\|f");
-    }
-
-    #[test]
-    fn truncates_messages_at_200_chars() {
-        let long = "あ".repeat(250);
-        let m = message(&long, 200);
-        assert_eq!(m.chars().count(), 203);
-        assert!(m.ends_with("..."));
-        assert_eq!(message("short", 200), "short");
-        // エスケープの途中では切らない
-        let tricky = format!("{}|tail", "x".repeat(199));
-        assert_eq!(message(&tricky, 200), format!("{}...", "x".repeat(199)));
     }
 
     #[test]

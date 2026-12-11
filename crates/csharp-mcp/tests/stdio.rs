@@ -57,7 +57,8 @@ fn initialize_list_and_call_tools() {
             "get_outline",
             "get_symbol_body",
             "search_symbols",
-            "search_pattern"
+            "search_pattern",
+            "edit_symbol"
         ]
         .iter()
         .all(|n| names.contains(n)),
@@ -73,6 +74,51 @@ fn initialize_list_and_call_tools() {
     // csproj がないので最初の応答に警告が付く
     assert!(text.starts_with("[WARN:NO_CSPROJ"), "{text}");
     assert!(text.contains("M:Demo.Hello.Say()#"), "{text}");
+
+    send(
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+        "name":"search_symbols","arguments":{"query":"say"}}}),
+    );
+    let found = recv();
+    let text = found["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        text.starts_with("Assets/Hello.cs:1 | M:Demo.Hello.Say()#"),
+        "{text}"
+    );
+
+    send(
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{
+        "name":"search_pattern","arguments":{"pattern":"public void"}}}),
+    );
+    let grep = recv();
+    let grep = grep["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        grep.starts_with("Assets/Hello.cs:1 | M:Demo.Hello.Say()#"),
+        "{grep}"
+    );
+
+    // search_symbols の結果から anchor とハッシュを取り出して書き換える
+    let anchor = text.split(" | ").nth(1).unwrap().to_string();
+    let hash = anchor.rsplit('#').next().unwrap().to_string();
+    send(
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
+        "name":"edit_symbol","arguments":{"path":"Assets/Hello.cs","action":"replace_body",
+        "anchor":anchor,"expected_hash":hash,"new_code":"System.Console.WriteLine(1);"}}}),
+    );
+    let edited = recv();
+    let edited = edited["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        edited.starts_with("OK | edit_symbol | action=replace_body | Assets/Hello.cs | new_anchor=M:Demo.Hello.Say()#"),
+        "{edited}"
+    );
+    let written = std::fs::read_to_string(dir.path().join("Assets/Hello.cs")).unwrap();
+    assert!(
+        written.contains("System.Console.WriteLine(1);"),
+        "{written}"
+    );
 
     send(
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
