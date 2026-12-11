@@ -1,6 +1,6 @@
 # ツールリファレンス
 
-すべてのツールは、1 行に 1 エントリのテキストを返します。
+すべてのツールはテキストを返します。一覧と検索のツールは 1 行に 1 エントリです（`get_symbol_body` は本文をそのまま複数行で返します）。
 
 ## 共通の約束
 
@@ -20,7 +20,7 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 ### 出力の形
 
-- 列は ` | ` で区切ります。値の中の改行は `\n`、タブは空白、`|` は `\|` になるので、1 エントリは必ず 1 行です
+- 列は ` | ` で区切ります。値の中の改行は `\n`、タブは空白、`|` は `\|` になるので、一覧と検索の 1 エントリは必ず 1 行です
 - 注意や問題があるときだけ、先頭に `[WARN:...]` や `[NOTE:...]` の行が付きます
 - 件数が上限を超えると、末尾に次の 1 行が付きます
 
@@ -32,7 +32,7 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 パスは Unity プロジェクトのルートからの相対パス（`Assets/Scripts/Player.cs`）で指定します。ルート配下の絶対パスも使えます。ルートの外は読めません。
 
-検索と一覧では、次のフォルダを見ません: `Library/`（`Library/PackageCache/` は検索の対象）、`Temp/`、`Logs/`、`obj/`、`bin/`、`UserSettings/`、`Builds/`、`.git/` などの隠しフォルダ、`Samples~` のように名前が `~` で終わるフォルダ。
+検索と一覧では、次のフォルダを見ません: `Library/`（`Library/PackageCache/` は検索の対象）、`Temp/`、`Logs/`、`obj/`、`bin/`、`UserSettings/`、`Builds/`、`.git/` などの隠しフォルダ、`Samples~` のように名前が `~` で終わるフォルダ。シンボリックリンクのフォルダもたどりません。
 
 ---
 
@@ -42,12 +42,12 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 | 引数 | 既定 | 内容 |
 | :--- | :--- | :--- |
-| `query` | （必須） | 名前。大文字小文字は区別しません。部分一致、または `*` `?` のワイルドカード。`Player.Move` のように `.` を含めると完全修飾名で探します（型引数と引数は無視するので `Pool.Return` や `Player.Move(int)` でも当たります） |
+| `query` | （必須） | 名前。大文字小文字は区別しません。部分一致で探します。`*` `?` を含めると名前全体とのワイルドカード照合になります（`Play*` は前方一致で、途中に `Play` を含む名前には当たりません）。`Player.Move` のように `.` を含めると完全修飾名で探します（型引数と引数は無視するので `Pool.Return` や `Player.Move(int)` でも当たります） |
 | `kind` | `all` | `all` / `type` / `method` / `property` / `field` / `event` |
 | `path_glob` | すべての .cs | 対象ファイルの glob（例: `Assets/Scripts/**`）。`\` 区切りや、ワイルドカードのないフォルダ名（`Assets/Scripts`）も使えます |
 | `limit` | 50 | 最大件数（最大 200） |
 
-並び順は、完全一致 → 前方一致 → 部分一致、同じ順位なら `Assets/` → `Packages/` → `Library/PackageCache/` → その他、パス、行の順です。
+並び順は、完全一致 → 前方一致 → 部分一致（ワイルドカードの結果はすべて同じ順位）、同じ順位なら `Assets/` → `Packages/` → `Library/PackageCache/` → その他、パス、行の順です。
 
 ```text
 Assets/Scripts/Player/PlayerController.cs:12 | T:Game.PlayerController#81b20e | public class PlayerController : MonoBehaviour
@@ -123,7 +123,8 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 ```
 
 - 宣言が変わってハッシュが古くなったアンカーでも、名前が同じなら今の本文を返し、`[WARN:ANCHOR_STALE ... current=...]` で新しいアンカーを知らせます
-- 名前が複数に当たるときは `[WARN:ANCHOR_AMBIGUOUS]` で候補を返します。型名は自分のコンストラクタより優先されます
+- 名前が複数に当たる、または見つからないアンカーがあると、他のアンカーの本文に `[WARN:ANCHOR_AMBIGUOUS]` / `[WARN:ANCHOR_NOT_FOUND]` を付けて候補を知らせます。1 つも見つからないときはエラーになり、エラーメッセージに候補が入ります
+- 型名は自分のコンストラクタより優先されます
 
 ## edit_symbol
 
@@ -140,7 +141,7 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 | action | 内容 |
 | :--- | :--- |
 | `replace_body` | メソッドや型の `{ }` の中身を置き換える。`new_code` は中の文だけ（`{ }` ごと渡しても構いません）。式形式のメンバーや自動プロパティには使えません（`replace_member` を使う） |
-| `replace_member` | 宣言全体（属性を含む）を置き換える。`new_code` が `///` で始まるなら、古いドキュメントコメントも置き換える |
+| `replace_member` | 宣言全体（属性を含む）を置き換える。`new_code` が `///` で始まるなら、古いドキュメントコメントも置き換える。宣言の中に `#if` / `#endif` の行がある（`#if UNITY_EDITOR` で囲んだ属性など）と拒否するので、`replace_body` か、`delete_member` と `insert_*` の組み合わせを使う |
 | `insert_after` | 宣言の後ろにメンバーを足す |
 | `insert_before` | 宣言の前（ドキュメントコメントや属性の `#if` より前）にメンバーを足す |
 | `delete_member` | 宣言を消す。直前の `///` と、属性だけを囲む `#if ... #endif` も一緒に消す |
@@ -172,8 +173,8 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 
 | 見出し | 意味 |
 | :--- | :--- |
-| `[WARN:NO_CSPROJ]` | `.csproj` が見つからない（最初の応答に 1 回だけ）。[Unity の注意](unity.md#csproj-とプリプロセッサシンボル) を参照 |
-| `[WARN:CSPROJ]` | `.csproj` の読み込みに失敗した |
+| `[WARN:NO_CSPROJ]` | `.csproj` を 1 つも読めなかった（最初に成功した応答に 1 回だけ）。[Unity の注意](unity.md#csproj-とプリプロセッサシンボル) を参照 |
+| `[WARN:CSPROJ]` | 一部の `.csproj` の読み込みに失敗した |
 | `[WARN:SYNTAX_ERRORS]` | ファイルに構文エラーがある（一覧が欠けることがある） |
 | `[WARN:PREPROCESSOR_UNBALANCED]` | `#if` / `#endif` の対応が取れていない |
 | `[WARN:ENCODING]` | UTF-16 や UTF-8 でないファイル |

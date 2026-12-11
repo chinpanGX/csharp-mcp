@@ -11,7 +11,7 @@
 ## インストール
 
 ```sh
-cargo install --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
+cargo install --locked --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
 ```
 
 `~/.cargo/bin`（Windows では `%USERPROFILE%\.cargo\bin`）に `csharp-mcp` が入ります。rustup で Rust を入れていれば、このフォルダは PATH に入っています。
@@ -76,7 +76,7 @@ claude mcp add --scope project csharp-mcp -- csharp-mcp
 | オプション | 内容 |
 | :--- | :--- |
 | `--root <DIR>` | 対象の Unity プロジェクト（既定: 現在のフォルダ） |
-| `--solution <PATH>` | プリプロセッサシンボルを読む `.csproj` か `.sln`（ルートからの相対パス）。省略するとルート直下の `.csproj` をすべて読む |
+| `--solution <PATH>` | プリプロセッサシンボルを読む `.csproj`（ルートからの相対パス）。`.sln` を指定すると、その `.sln` と同じフォルダの `.csproj` をすべて読む（`.sln` の中身は読まない）。省略するとルート直下の `.csproj` をすべて読み、1 つもなければ 3 階層下まで探す |
 | `--read-only` | 書き込みをすべて拒否する |
 | `--allow-write <DIR>` | `Assets/` 以外にも書き込みを許可する（複数回指定できる。例: `--allow-write Packages/com.example.mypackage`） |
 | `-h`, `--help` | ヘルプ |

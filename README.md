@@ -24,7 +24,7 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 
 ```sh
 # Rust（https://rustup.rs）を入れてから
-cargo install --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
+cargo install --locked --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
 
 # Unity プロジェクトのフォルダで Claude Code に登録
 cd /path/to/YourUnityProject
@@ -53,6 +53,8 @@ claude mcp add csharp-mcp -- csharp-mcp
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all
+dotnet build spikes/RoslynUnityProbe -c Release
+bash tests/hooks/guard-git.test.sh
 ```
 
 進め方とルールは [CLAUDE.md](CLAUDE.md) にあります。

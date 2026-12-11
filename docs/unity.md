@@ -2,9 +2,9 @@
 
 ## csproj とプリプロセッサシンボル
 
-`#if UNITY_EDITOR` などを正しく判定するため、起動時にプロジェクト直下の `.csproj`（Unity が生成するもの）から `<DefineConstants>` と `<Compile Include>` を読みます。ファイルごとに、そのファイルが入っているプロジェクトのシンボルを使います。どの `.csproj` にも載っていない新しいファイルには `Assembly-CSharp` のシンボルを使います。
+`#if UNITY_EDITOR` などを正しく判定するため、起動時にプロジェクト直下の `.csproj`（Unity が生成するもの。直下になければ 3 階層下まで探す）から `<DefineConstants>` と `<Compile Include>` を読みます。ファイルごとに、そのファイルが入っているプロジェクトのシンボルを使います。どの `.csproj` にも載っていない新しいファイルには `Assembly-CSharp`（なければ最初に見つかった `.csproj`）のシンボルを使います。
 
-`.csproj` は Git で管理しないことが多いので、クローンした直後はありません。そのときは `[WARN:NO_CSPROJ]` を出し、`ProjectSettings/ProjectVersion.txt` のバージョンから `UNITY_EDITOR` と `UNITY_2022_3_OR_NEWER` のようなバージョンシンボルを推定して使います。プラットフォームのシンボル（`UNITY_IOS` など）や Scripting Define Symbols は推定できません。
+`.csproj` は Git で管理しないことが多いので、クローンした直後はありません。そのときは `[WARN:NO_CSPROJ]` を出し、`ProjectSettings/ProjectVersion.txt` のバージョンから `UNITY_EDITOR`、`DEBUG`、`TRACE` と、`UNITY_2022_3_OR_NEWER` のようなバージョンシンボルを推定して使います。プラットフォームのシンボル（`UNITY_IOS` など）や Scripting Define Symbols は推定できません。
 
 正確なシンボルを使うには、Unity で **Preferences > External Tools > Regenerate project files** を実行して `.csproj` を作ってから、MCP サーバーを起動し直してください（`.csproj` は起動時にだけ読みます）。
 
@@ -44,7 +44,7 @@ claude mcp add csharp-mcp -- /Users/you/.cargo/bin/csharp-mcp
 
 ### 最初の検索が遅い
 
-起動直後は、裏ですべての .cs を解析しています。9,000 ファイル規模で数秒かかります。2 回目以降は、変わったファイルだけを解析し直します。
+起動直後は、裏ですべての .cs を解析しています。ファイル数が多いと数秒かかることがあります（かかった時間は起動ログに出ます）。2 回目以降は、変わったファイルだけを解析し直します。
 
 ### edit_symbol が拒否される
 
@@ -54,9 +54,16 @@ claude mcp add csharp-mcp -- /Users/you/.cargo/bin/csharp-mcp
 | :--- | :--- |
 | `conflict: ...` | 宣言かファイルが変わっています。`get_symbol_body` か `get_outline` で読み直して、新しいハッシュで再実行します |
 | `new_code has a syntax error ...` | `new_code` を直します。何行目かが書いてあります |
+| `the edit would introduce a syntax error ...` | 置き換えた後のファイルが壊れます。`new_code` が置き換える範囲に合っているか（`replace_body` に宣言ごと渡していないかなど）を確かめます |
+| `... contains #if/#endif lines ...` | 宣言の中に `#if` があるので `replace_member` は使えません。`replace_body`、または `delete_member` と `insert_*` を使います |
+| `... is declared together with ...` | `int a, b;` のような宣言です。手で分けてから編集します |
+| `... is ambiguous` / `... not found ...` | アンカーを `get_outline` で取り直します |
 | `... unbalanced #if/#endif ...` | `#if` と `#endif` の対応を確かめます |
 | `... is read-only ...` | ファイルをチェックアウトするか、読み取り専用を外します |
 | `path is not in a writable area` | `--allow-write` で書き込みを許可します |
+| `server is running with --read-only` | `--read-only` を外して起動し直します |
+| `refusing to write through a symbolic link` | リンク先の実体のファイルを指定します（ルートの中にある場合） |
+| `edit_symbol only edits .cs files` | .cs 以外は編集できません |
 | `... is not valid UTF-8 ...` | UTF-8 で保存し直します |
 
 ### ログを見たい
