@@ -8,10 +8,13 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-const A: &str = "public class A\n{\n    public void M() {}\n}\n";
+/// BOM、CRLF、名前の前の日本語（UTF-8 と UTF-16 で列がずれる）で、Rust と Roslyn の位置の数え方が合うかを確かめる。
+const A: &str = "\u{feff}// 日本語のコメント\r\npublic class A\r\n{\r\n    /* 体力 */ public void M() {}\r\n}\r\n";
 const B: &str = "public class B\n{\n    void N()\n    {\n        new A().M();\n    }\n}\n";
 
 fn main() -> ExitCode {
@@ -36,7 +39,7 @@ fn run() -> Result<(), String> {
     } else {
         "csharp-mcp-worker"
     };
-    let worker = std::fs::canonicalize(Path::new(&dir).join(name))
+    let worker = dunce::canonicalize(Path::new(&dir).join(name))
         .map_err(|e| format!("worker not found in {dir}: {e}"))?;
 
     let project = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -48,8 +51,8 @@ fn run() -> Result<(), String> {
     for dll in runtime_dlls()? {
         refs.push_str(&format!(
             "    <Reference Include=\"{0}\"><HintPath>{1}</HintPath></Reference>\n",
-            dll.file_stem().unwrap().to_string_lossy(),
-            dll.display()
+            xml_escape(&dll.file_stem().unwrap().to_string_lossy()),
+            xml_escape(&dll.display().to_string())
         ));
     }
     let csproj = format!(
@@ -68,15 +71,32 @@ fn run() -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("cannot start csharp-mcp: {e}"))?;
     let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in stdout.lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
     let mut send = |v: Value| {
         writeln!(stdin, "{v}").map_err(|e| e.to_string())?;
         stdin.flush().map_err(|e| e.to_string())
     };
-    let mut recv = || -> Result<Value, String> {
-        let mut line = String::new();
-        stdout.read_line(&mut line).map_err(|e| e.to_string())?;
-        serde_json::from_str(&line).map_err(|e| format!("{e}: {line}"))
+    // 指定した id の応答が来るまで読む（通知は飛ばす）。2 分で諦める。
+    let recv = |id: u64| -> Result<Value, String> {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let line = rx
+                .recv_timeout(left)
+                .map_err(|e| format!("no reply for id {id}: {e}"))?;
+            let v: Value = serde_json::from_str(&line).map_err(|e| format!("{e}: {line}"))?;
+            if v["id"] == id {
+                return Ok(v);
+            }
+        }
     };
 
     send(
@@ -84,20 +104,22 @@ fn run() -> Result<(), String> {
         "protocolVersion":"2025-06-18","capabilities":{},
         "clientInfo":{"name":"worker_e2e","version":"0"}}}),
     )?;
-    recv()?;
+    recv(1)?;
     send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
     send(
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
         "name":"find_references","arguments":{
             "path":"Assets/A.cs","anchor":"M","wait_for_ready_ms":30000}}}),
     )?;
-    let res = recv()?;
+    let res = recv(2);
+    let _ = child.kill();
+    let _ = child.wait();
+    let res = res?;
     let text = res["result"]["content"][0]["text"]
         .as_str()
         .ok_or_else(|| format!("unexpected reply: {res}"))?
         .to_string();
     println!("{text}");
-    let _ = child.kill();
 
     let expect = |cond: bool, what: &str| {
         if cond {
@@ -112,7 +134,7 @@ fn run() -> Result<(), String> {
     )?;
     expect(
         text.lines()
-            .any(|l| l.starts_with("[DEF] Assets/A.cs:3 | M:A.M()#")),
+            .any(|l| l.starts_with("[DEF] Assets/A.cs:4 | M:A.M()#")),
         "definition of A.M not found",
     )?;
     expect(
@@ -121,6 +143,13 @@ fn run() -> Result<(), String> {
         }),
         "call in B.N not found",
     )
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// `dotnet --list-runtimes` から、最新の Microsoft.NETCore.App の DLL を集める。

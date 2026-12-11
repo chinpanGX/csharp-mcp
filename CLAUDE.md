@@ -25,7 +25,7 @@ cargo test --all
 dotnet build spikes/RoslynUnityProbe -c Release
 dotnet test worker/CSharpMcp.Worker.Tests -c Release
 dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
-cargo build -p csharp-mcp && cargo run -p csharp-mcp --example worker_e2e -- target/worker target/debug/csharp-mcp
+cargo build -p csharp-mcp && cargo run -p csharp-mcp --example worker_e2e -- target/worker target/debug/csharp-mcp  # Windows では csharp-mcp.exe
 bash tests/hooks/guard-git.test.sh
 ```
 

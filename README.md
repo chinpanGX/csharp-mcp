@@ -19,7 +19,7 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 | `edit_symbol` | メンバー単位の書き換え（本文の置き換え・挿入・削除・using 追加）。改行コード・BOM・インデントを保ち、構文エラーになる編集は書き込まない |
 | `find_references` | 参照・呼び出し・書き込み・実装を探す（第2層の C# ワーカーが必要。読み込み中やワーカーがないときは識別子の一致で近似）。Phase 2 で開発中 |
 
-`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。参照検索（`find_references`）とコンパイル診断（`get_diagnostics`）は Phase 2 で追加予定です。
+`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。参照検索（`find_references`）は Phase 2 で開発中、コンパイル診断（`get_diagnostics`）は Phase 3 で追加予定です。
 
 ## はじめかた
 

@@ -48,6 +48,8 @@ pub enum WorkerError {
     Timeout,
     /// ワーカーはいるが、まだワークスペースを読み込んでいない（エラーコード -32002）。
     NotReady,
+    /// 要求は正しいが答えられない（ファイルが読み込んだプロジェクトにない、その位置にシンボルがない。-32001）。
+    RequestFailed(String),
     Exited(String),
     Remote(String),
 }
@@ -56,6 +58,8 @@ type Pending = HashMap<u64, oneshot::Sender<Result<Value, WorkerError>>>;
 
 /// ワーカーの「まだ読み込んでいない」エラーコード。
 const NOT_READY_CODE: i64 = -32002;
+/// ワーカーの「答えられない」エラーコード。
+const REQUEST_FAILED_CODE: i64 = -32001;
 
 /// ログに出す不正な行の最大長。
 const MAX_LOGGED_LINE: usize = 200;
@@ -142,6 +146,16 @@ impl Inner {
         let res = match (error, msg.get("result")) {
             (Some(err), _) if err.get("code").and_then(Value::as_i64) == Some(NOT_READY_CODE) => {
                 Err(WorkerError::NotReady)
+            }
+            (Some(err), _)
+                if err.get("code").and_then(Value::as_i64) == Some(REQUEST_FAILED_CODE) =>
+            {
+                Err(WorkerError::RequestFailed(
+                    err.get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("request failed")
+                        .to_string(),
+                ))
             }
             (Some(err), _) => Err(WorkerError::Remote(
                 err.get("message")
@@ -811,5 +825,18 @@ mod tests {
         )
         .await;
         assert_eq!(h.await.unwrap(), Err(WorkerError::NotReady));
+
+        let c = client.clone();
+        let h = tokio::spawn(async move { c.request("x", json!({}), T).await });
+        let msg = read_msg(&mut r).await;
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":-32001,"message":"no symbol"}}),
+        )
+        .await;
+        assert_eq!(
+            h.await.unwrap(),
+            Err(WorkerError::RequestFailed("no symbol".to_string()))
+        );
     }
 }

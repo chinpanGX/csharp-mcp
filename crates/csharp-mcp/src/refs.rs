@@ -138,7 +138,17 @@ pub async fn find_references(ctx: Arc<Context>, q: RefQuery) -> Result<String, S
         .await
     {
         Ok(v) => v,
-        Err(WorkerError::Remote(m)) => return Err(m),
+        Err(WorkerError::Remote(m)) => return Err(format!("C# worker: {m}")),
+        Err(WorkerError::RequestFailed(m)) => {
+            // 例: Unity が csproj に入れないパッケージのファイル、ワーカーと #if の判定が違う位置
+            return fallback(
+                ctx,
+                &q,
+                target,
+                &format!("semantic layer cannot answer: {m}"),
+            )
+            .await;
+        }
         Err(WorkerError::NotReady) => {
             return fallback(ctx, &q, target, "semantic layer is still loading").await;
         }
@@ -211,6 +221,25 @@ fn resolve_target(ctx: &Context, q: &RefQuery) -> Result<Target, String> {
     })
 }
 
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// 行の先頭バイト。1 行目の BOM は列に数えない（Roslyn は BOM を取り除いて読む）。
+fn content_start(src: &[u8], line_start: usize) -> usize {
+    if line_start == 0 && src.starts_with(BOM) {
+        BOM.len()
+    } else {
+        line_start
+    }
+}
+
+/// UTF-16 のコード単位で数えた長さ。UTF-8 として不正なバイトは 1 単位（置換文字）と数える。
+fn utf16_len(bytes: &[u8]) -> usize {
+    bytes
+        .utf8_chunks()
+        .map(|c| c.valid().encode_utf16().count() + c.invalid().len())
+        .sum()
+}
+
 /// バイト位置を、1 始まりの行と列（UTF-16 のコード単位）にする。
 fn position_of(src: &[u8], byte: usize) -> (usize, usize) {
     let before = &src[..byte.min(src.len())];
@@ -219,71 +248,89 @@ fn position_of(src: &[u8], byte: usize) -> (usize, usize) {
         .rposition(|&b| b == b'\n')
         .map_or(0, |i| i + 1);
     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
-    let column = String::from_utf8_lossy(&before[line_start..])
-        .encode_utf16()
-        .count()
-        + 1;
-    (line, column)
+    let start = content_start(src, line_start).min(before.len());
+    (line, utf16_len(&before[start..]) + 1)
 }
 
-/// 1 始まりの行と列（UTF-16）を、バイト位置にする。
+/// 1 始まりの行と列（UTF-16）を、バイト位置にする。行末（最後の文字の直後）も受け付ける。
 fn byte_of(src: &[u8], line: usize, column: usize) -> Result<usize, String> {
+    if line == 0 || column == 0 {
+        return Err("line and column start at 1".to_string());
+    }
     let mut start = 0;
-    for _ in 1..line.max(1) {
+    for _ in 1..line {
         match src[start..].iter().position(|&b| b == b'\n') {
             Some(i) => start += i + 1,
             None => return Err(format!("line {line} is out of range")),
         }
     }
-    if line == 0 {
-        return Err("line starts at 1".to_string());
-    }
     let end = src[start..]
         .iter()
         .position(|&b| b == b'\n')
         .map_or(src.len(), |i| start + i);
-    let text = std::str::from_utf8(&src[start..end])
-        .map_err(|_| format!("line {line} is not valid UTF-8"))?;
-    let mut units = 0;
-    for (i, c) in text.char_indices() {
-        if units + 1 >= column {
-            return Ok(start + i);
+    let mut pos = content_start(src, start);
+    let mut units = 1;
+    for chunk in src[pos.min(end)..end].utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if units >= column {
+                return Ok(pos);
+            }
+            units += c.len_utf16();
+            pos += c.len_utf8();
         }
-        units += c.len_utf16();
+        for _ in chunk.invalid() {
+            if units >= column {
+                return Ok(pos);
+            }
+            units += 1;
+            pos += 1;
+        }
+    }
+    let line_end = if end > start && src[end - 1] == b'\r' {
+        end - 1
+    } else {
+        end
+    };
+    if units == column && pos <= line_end {
+        return Ok(pos);
     }
     Err(format!("column {column} is out of range on line {line}"))
 }
 
-fn is_ident_char(c: char) -> bool {
-    c == '_' || c.is_alphanumeric()
+/// 識別子に使えるバイト。UTF-8 の多バイト文字（日本語の識別子など）も含める。
+fn is_ident_byte(b: u8) -> bool {
+    b == b'_' || b.is_ascii_alphanumeric() || (b >= 0x80 && b != 0xEF)
 }
 
-/// `byte` の位置にある識別子（`@` は除く）。
+/// `byte` の位置（または直前）にある識別子。先頭の `@` は除く。
+/// 同じ行に UTF-8 として不正なバイト（Shift_JIS のコメントなど）があってもよい。
 fn identifier_at(src: &[u8], byte: usize) -> Option<String> {
-    let line_start = src[..byte]
+    let byte = byte.min(src.len());
+    let mut at = byte;
+    if src.get(at) == Some(&b'@') {
+        at += 1;
+    }
+    if !src.get(at).copied().is_some_and(is_ident_byte) {
+        // 識別子の直後（エディターのカーソル位置）
+        if at > 0 && is_ident_byte(src[at - 1]) {
+            at -= 1;
+        } else {
+            return None;
+        }
+    }
+    let start = src[..at]
         .iter()
-        .rposition(|&b| b == b'\n')
+        .rposition(|&b| !is_ident_byte(b))
         .map_or(0, |i| i + 1);
-    let line_end = src[byte..]
+    let end = src[at..]
         .iter()
-        .position(|&b| b == b'\n')
-        .map_or(src.len(), |i| byte + i);
-    let text = std::str::from_utf8(&src[line_start..line_end]).ok()?;
-    let at = byte - line_start;
-    if !text[at..].chars().next().is_some_and(is_ident_char) {
+        .position(|&b| !is_ident_byte(b))
+        .map_or(src.len(), |i| at + i);
+    let name = std::str::from_utf8(&src[start..end]).ok()?;
+    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let start = text[..at]
-        .char_indices()
-        .rev()
-        .take_while(|&(_, c)| is_ident_char(c))
-        .last()
-        .map_or(at, |(i, _)| i);
-    let end = text[at..]
-        .char_indices()
-        .find(|&(_, c)| !is_ident_char(c))
-        .map_or(text.len(), |(i, _)| at + i);
-    Some(text[start..end].to_string())
+    Some(name.to_string())
 }
 
 /// 第1層の近似: 識別子が単語として現れる行を返す。
@@ -293,6 +340,11 @@ async fn fallback(
     target: Target,
     reason: &str,
 ) -> Result<String, String> {
+    if target.name == "this" {
+        return Err(format!(
+            "references to an indexer cannot be approximated without the semantic layer ({reason})"
+        ));
+    }
     let pq = PatternQuery {
         pattern: format!(r"\b{}\b", regex::escape(&target.name)),
         path_glob: None,
@@ -334,7 +386,8 @@ struct FileView {
 }
 
 fn load_view(ctx: &Context, display: &str) -> Option<FileView> {
-    let path = ctx.guard.root().join(display);
+    // ワーカーが返したパスも、ルートの外は読まない
+    let path = ctx.guard.resolve_read(display).ok()?;
     let src = std::fs::read(&path).ok()?;
     let text = String::from_utf8_lossy(&src);
     let lines = text
@@ -697,15 +750,19 @@ mod tests {
     #[tokio::test]
     async fn worker_error_is_returned() {
         let (_d, mut ctx) = sample();
-        let (w, _) = fake_worker(ready(), |_| {
-            json!({"error": {"code": -32001, "message": "Assets/Player.cs is not in any loaded project"}})
-        })
+        let (w, _) = fake_worker(
+            ready(),
+            |_| json!({"error": {"code": -32603, "message": "NullReferenceException: boom"}}),
+        )
         .await;
         ctx.worker = Some(w);
         let err = find_references(Arc::new(ctx), query("Move"))
             .await
             .unwrap_err();
-        assert!(err.contains("not in any loaded project"), "{err}");
+        assert!(
+            err.contains("C# worker: NullReferenceException: boom"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
@@ -718,5 +775,109 @@ mod tests {
             .unwrap();
         assert!(out.contains("[WARN:ANCHOR_STALE"), "{out}");
         assert_eq!(body(&out).len(), 3, "{out}");
+    }
+
+    #[test]
+    fn positions_ignore_the_bom_and_count_utf16_units() {
+        let src = "\u{feff}public class A\r\n{\r\n    /* 体力😀 */ int hp;\r\n}\r\n".as_bytes();
+        let a = src.iter().position(|&b| b == b'A').unwrap();
+        assert_eq!(position_of(src, a), (1, 14));
+        assert_eq!(byte_of(src, 1, 14).unwrap(), a);
+        // 😀 は UTF-16 で 2 単位。`    /* 体力😀 */ int ` は 19 単位
+        let hp = src.windows(2).position(|w| w == b"hp").unwrap();
+        assert_eq!(position_of(src, hp), (3, 20));
+        assert_eq!(byte_of(src, 3, 20).unwrap(), hp);
+        assert_eq!(identifier_at(src, hp).as_deref(), Some("hp"));
+        assert!(byte_of(src, 0, 1).is_err());
+        assert!(byte_of(src, 1, 0).is_err());
+        assert!(byte_of(src, 99, 1).is_err());
+    }
+
+    #[test]
+    fn identifiers_tolerate_invalid_utf8_verbatim_names_and_end_positions() {
+        // Shift_JIS のコメント（UTF-8 として不正）がある行
+        let mut src = b"    public int hp; // ".to_vec();
+        src.extend_from_slice(&[0x91, 0xcc, 0x97, 0xcd]);
+        src.extend_from_slice(b"\n");
+        let hp = 15;
+        assert_eq!(identifier_at(&src, hp).as_deref(), Some("hp"));
+        assert_eq!(byte_of(&src, 1, 16).unwrap(), hp);
+        // @ 付きの名前は @ を除く
+        let v = b"class @event {}";
+        assert_eq!(identifier_at(v, 6).as_deref(), Some("event"));
+        // 識別子の直後（エディターのカーソル位置）
+        let c = b"class Foo {}";
+        assert_eq!(identifier_at(c, 9).as_deref(), Some("Foo"));
+        let end = b"class Foo";
+        assert_eq!(byte_of(end, 1, 10).unwrap(), 9);
+        assert_eq!(identifier_at(end, 9).as_deref(), Some("Foo"));
+        assert_eq!(identifier_at(b"a + b", 2), None);
+    }
+
+    #[tokio::test]
+    async fn file_outside_the_loaded_projects_falls_back() {
+        let (_d, mut ctx) = sample();
+        let (w, _) = fake_worker(ready(), |_| {
+            json!({"error": {"code": -32001, "message": "Assets/Player.cs is not in any loaded project"}})
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
+        assert!(out.contains("LOADING_FALLBACK"), "{out}");
+        assert!(out.contains("not in any loaded project"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn failed_or_exited_workers_fall_back() {
+        for status in [json!({"state": "failed", "message": "boom"})] {
+            let (_d, mut ctx) = sample();
+            let (w, _) = fake_worker(status, |_| move_result(false)).await;
+            ctx.worker = Some(w);
+            let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
+            assert!(
+                out.contains("LOADING_FALLBACK") && out.contains("boom"),
+                "{out}"
+            );
+        }
+        let (_d, mut ctx) = sample();
+        let (client_read, worker_write) = tokio::io::duplex(1024);
+        let (_worker_read, client_write) = tokio::io::duplex(1024);
+        drop(worker_write);
+        ctx.worker = Some(WorkerClient::connect(client_read, client_write, None));
+        let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
+        assert!(
+            out.contains("LOADING_FALLBACK") && out.contains("exited"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_paths_outside_the_root_are_not_read() {
+        let (d, mut ctx) = sample();
+        let secret = d.path().parent().unwrap().join("csharp-mcp-secret.txt");
+        let (w, _) = fake_worker(ready(), move |_| {
+            json!({"result": {
+                "symbol": {"name": "Move", "kind": "Method", "display": "Player.Move(int)"},
+                "references": [{"path": "../csharp-mcp-secret.txt", "line": 1, "column": 1, "kind": "call"}]
+            }})
+        })
+        .await;
+        let _ = std::fs::write(&secret, "TOP SECRET");
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
+        let _ = std::fs::remove_file(&secret);
+        assert!(!out.contains("TOP SECRET"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn indexers_cannot_be_approximated() {
+        let (_d, ctx) = ctx_with(&[(
+            "Assets/Grid.cs",
+            "class Grid\n{\n    public int this[int i] => i;\n}\n",
+        )]);
+        let mut q = query("this[int]");
+        q.path = "Assets/Grid.cs".to_string();
+        let err = find_references(Arc::new(ctx), q).await.unwrap_err();
+        assert!(err.contains("indexer"), "{err}");
     }
 }

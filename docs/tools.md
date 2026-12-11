@@ -192,7 +192,11 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 - 実装しているインターフェースのメンバーや、オーバーライド元・先への参照も含めます。同じインターフェースの別の実装への呼び出しは含めません
 - Unity がリフレクションで呼ぶメソッド（`Update` など）や、シリアライズされるフィールドには `[NOTE:UNITY_IMPLICIT_REF]` が付きます。シーンやプレハブからの参照はコードに現れないためです
 - 参照 DLL が欠けているなど、読み込みが不完全なときは `[WARN:DEGRADED unresolved_refs=N]` が付きます
-- ワーカーがない、読み込みが `wait_for_ready_ms` までに終わらない、ワーカーが落ちた、のどれかのときは、`[STATUS:LOADING_FALLBACK layer=1 reason=...]` を付けて、識別子が単語として現れる行（`search_pattern` と同じ形式）を返します
+- 次のときは、`[STATUS:LOADING_FALLBACK layer=1 reason=...]` を付けて、識別子が単語として現れる行（`search_pattern` と同じ形式）を返します。`reason` に理由が入ります
+  - ワーカーがない、読み込みに失敗した、ワーカーが終了した
+  - 読み込みが `wait_for_ready_ms` までに終わらない、またはワーカーが 30 秒以内に答えない
+  - ファイルがワーカーの読み込んだプロジェクトにない（Unity が csproj に入れないパッケージなど）、その位置にシンボルが見つからない
+- インデクサは識別子で近似できないので、第2層が使えないときはエラーになります
 
 ---
 
