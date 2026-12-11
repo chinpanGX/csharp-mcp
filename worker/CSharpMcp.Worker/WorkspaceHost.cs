@@ -35,18 +35,43 @@ public sealed class WorkspaceHost
     State? _state;
     Task _changes = Task.CompletedTask;
 
+    /// <summary>csproj になく、<see cref="FilesChanged"/> で暫定的に足したファイル（ルートからの相対）。</summary>
+    readonly HashSet<string> _looseFiles = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
     public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
 
     /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
+    /// 読み直しで失敗したとき（Unity が csproj を書き直している最中など）は、前のワークスペースを使い続ける。
+    /// csproj にまだない新しいファイル（<see cref="FilesChanged"/> で足したもの）は、読み直したあとも足し直す。
     public LoadStatus Load(string root)
     {
         lock (_writeGate)
         {
             root = Path.GetFullPath(root);
             var (workspace, status) = Build(root);
+            var previous = _state;
+            if (workspace is null)
+            {
+                if (previous is null)
+                {
+                    return status;
+                }
+                return new LoadStatus(
+                    "degraded",
+                    previous.Workspace.CurrentSolution.ProjectIds.Count,
+                    previous.Workspace.CurrentSolution.Projects.Sum(p => p.DocumentIds.Count),
+                    0,
+                    [$"reload failed ({status.Message}); still using the previous projects"]);
+            }
             // 古いワークスペースは、まだ使っている要求があるかもしれないので Dispose しない（GC に任せる）。
-            Volatile.Write(ref _state, workspace is null ? null : new State(workspace, root));
+            Volatile.Write(ref _state, new State(workspace, root));
+            var loose = _looseFiles.ToList();
+            _looseFiles.Clear();
+            if (loose.Count > 0)
+            {
+                FilesChanged(loose);
+            }
             return status;
         }
     }
@@ -223,7 +248,7 @@ public sealed class WorkspaceHost
             }
             var workspace = state.Workspace;
             var solution = workspace.CurrentSolution;
-            foreach (var rel in relativePaths)
+            foreach (var rel in ExpandDirectories(solution, state.Root, relativePaths))
             {
                 var full = FullPath(state.Root, rel);
                 var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
@@ -238,15 +263,19 @@ public sealed class WorkspaceHost
                     }
                     else if (exists && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                     {
-                        var project = solution.Projects.FirstOrDefault(p => p.Name == "Assembly-CSharp")
-                            ?? solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault();
+                        var project = ProjectForNewFile(solution, state.Root, full);
                         if (project is not null)
                         {
                             solution = solution.AddDocument(CreateDocument(project.Id, full));
+                            _looseFiles.Add(rel);
                         }
                     }
+                    if (!exists)
+                    {
+                        _looseFiles.Remove(rel);
+                    }
                 }
-                catch (IOException e)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
                 }
@@ -259,10 +288,70 @@ public sealed class WorkspaceHost
     }
 
     /// <summary>
+    /// フォルダのパスを、その中の .cs に広げる。消えたフォルダは、その下にあったドキュメントのパスにする
+    /// （フォルダごと消したり移動したりすると、監視からはフォルダのパスしか届かない）。
+    /// </summary>
+    static IEnumerable<string> ExpandDirectories(Solution solution, string root, IEnumerable<string> relativePaths)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in relativePaths)
+        {
+            var full = FullPath(root, rel);
+            IEnumerable<string> expanded;
+            if (Directory.Exists(full))
+            {
+                try
+                {
+                    expanded = Directory.EnumerateFiles(full, "*.cs", SearchOption.AllDirectories)
+                        .Select(f => RelativePath(root, f))
+                        .OfType<string>()
+                        .ToList();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"csharp-mcp-worker: cannot list {rel}: {e.Message}");
+                    expanded = [];
+                }
+            }
+            else if (!File.Exists(full) && FindDocuments(solution, full).Any() is false)
+            {
+                var prefix = full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                expanded = solution.Projects
+                    .SelectMany(p => p.Documents)
+                    .Select(d => d.FilePath)
+                    .OfType<string>()
+                    .Where(f => f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Select(f => RelativePath(root, f))
+                    .OfType<string>()
+                    .Append(rel)
+                    .ToList();
+            }
+            else
+            {
+                expanded = [rel];
+            }
+            foreach (var e in expanded)
+            {
+                if (seen.Add(e))
+                {
+                    yield return e;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// ファイルの変更を、受け取った順に裏で反映する。<see cref="FindReferencesAsync"/> は、
     /// それより前に受け取った変更が反映されるのを待ってから答える。
     /// </summary>
-    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths)
+    public void EnqueueFilesChanged(IReadOnlyList<string> relativePaths) =>
+        Enqueue(() => FilesChanged(relativePaths), "filesChanged");
+
+    /// <summary>
+    /// 変更を受け取った順に裏で行う（ファイルの変更や読み直し）。
+    /// <see cref="FindReferencesAsync"/> は、それより前に受け取った変更が終わるのを待ってから答える。
+    /// </summary>
+    public void Enqueue(Action change, string name)
     {
         lock (_changesGate)
         {
@@ -271,11 +360,11 @@ public sealed class WorkspaceHost
                 {
                     try
                     {
-                        FilesChanged(relativePaths);
+                        change();
                     }
                     catch (Exception e)
                     {
-                        Console.Error.WriteLine($"csharp-mcp-worker: filesChanged failed: {e}");
+                        Console.Error.WriteLine($"csharp-mcp-worker: {name} failed: {e}");
                     }
                 },
                 CancellationToken.None,
@@ -283,6 +372,53 @@ public sealed class WorkspaceHost
                 TaskScheduler.Default);
         }
     }
+
+    /// <summary>
+    /// どのプロジェクトにも入っていない新しい .cs の入れ先（Unity が csproj を作り直すまでの暫定）。
+    /// 親フォルダをたどって最初に見つかった .asmdef の name のプロジェクト。なければ
+    /// Editor フォルダの中なら Assembly-CSharp-Editor、それ以外は Assembly-CSharp（なければ最初のプロジェクト）。
+    /// </summary>
+    internal static Project? ProjectForNewFile(Solution solution, string root, string fullPath)
+    {
+        Project? Named(string name) =>
+            solution.Projects.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        for (var dir = Path.GetDirectoryName(fullPath); dir is not null && dir.Length >= root.Length; dir = Path.GetDirectoryName(dir))
+        {
+            foreach (var asmdef in Directory.EnumerateFiles(dir, "*.asmdef"))
+            {
+                if (AsmdefName(asmdef) is { } name && Named(name) is { } project)
+                {
+                    return project;
+                }
+            }
+            if (string.Equals(dir, root, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+        var rel = RelativePath(root, fullPath) ?? "";
+        var inEditor = rel.Split('/').Contains("Editor", StringComparer.OrdinalIgnoreCase);
+        return (inEditor ? Named("Assembly-CSharp-Editor") : null)
+            ?? Named("Assembly-CSharp")
+            ?? solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault();
+    }
+
+    static string? AsmdefName(string path)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == System.Text.Json.JsonValueKind.String
+                ? n.GetString()
+                : null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
 
     internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
 

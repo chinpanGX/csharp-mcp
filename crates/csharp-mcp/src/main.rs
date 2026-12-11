@@ -10,6 +10,7 @@ mod refs;
 mod search;
 mod server;
 mod tools;
+mod watch;
 mod worker;
 mod workspace;
 
@@ -107,6 +108,20 @@ async fn main() -> ExitCode {
     let mut ctx = Context::new(guard, workspace);
     ctx.worker = worker.clone();
     let server = server::Server::new(ctx);
+    // ワーカーがあるときだけファイルを監視する（第1層のキャッシュは検索のたびに更新日時で確かめる）。
+    let _watch = if worker.is_some() {
+        match watch::start(server.context(), watch::DEFAULT_DEBOUNCE) {
+            Ok(h) => Some(h),
+            Err(e) => {
+                eprintln!(
+                    "csharp-mcp: cannot watch files: {e}; edits outside edit_symbol may not reach the semantic layer"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
     // 検索用のキャッシュを裏で作る（MCP の応答は待たせない）。
     let ctx = server.context();
     tokio::task::spawn_blocking(move || {

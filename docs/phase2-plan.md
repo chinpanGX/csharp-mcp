@@ -36,6 +36,7 @@ MCP を使わないのは、内部の通信に初期化の手順やツール一�
 {"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":15,"documents":556,"unresolvedReferences":0,"warnings":[]}}
 // Rust → ワーカー（通知: ファイルが変わった / 終了）
 {"jsonrpc":"2.0","method":"filesChanged","params":{"paths":["Assets/A.cs"]}}
+{"jsonrpc":"2.0","method":"reload"}   // csproj / asmdef が変わった、または監視が取りこぼした
 {"jsonrpc":"2.0","method":"exit"}
 ```
 
@@ -66,9 +67,9 @@ MCP を使わないのは、内部の通信に初期化の手順やツール一�
 | E | 計画、通信の Rust 側（`worker.rs`: 起動、要求と応答の対応付け、状態、タイムアウト、異常終了） | Rust（手元）。偽のワーカーを使う |
 | F | C# ワーカー: csproj の XML を読んで `AdhocWorkspace` を組み立てる（Phase 0 の検証ツールを元にする）、状態の通知、`findReferences` | xUnit（CI のみ）。Unity なしで作れる偽の Unity 形式 csproj と `UnityEngine` のスタブ DLL を使う |
 | G | `find_references` ツール（アンカー → 位置、`kind`、`wait_for_ready_ms`、`[STATUS:LOADING_FALLBACK]`、`[NOTE:UNITY_IMPLICIT_REF]`、決まった並び順） | Rust（手元）+ CI で本物のワーカーとの E2E |
-| H | ファイル監視（除外フォルダ、300ms のデバウンス、取りこぼし時の差分スキャン、`edit_symbol` 直後の自分の書き込みの抑止、csproj の再生成で再読み込み） | Rust（手元） |
+| H | ファイル監視（Assets/ と Packages/ だけを再帰的に監視、300ms のデバウンス、フォルダの削除・移動、取りこぼし時と csproj の再生成時の読み直し、`edit_symbol` 直後の自分の書き込みの抑止） | Rust（手元）+ C#（CI） |
 
-Unity と実プロジェクトが要る確認（完了条件 1・2）は Windows 実機で行います。
+Unity と実プロジェクトが要る確認は Windows 実機で行います。手順は [Phase 2 の実機確認](phase2-verification.md) にあります。
 
 ## 完了条件（仕様 7 の Phase 2）
 
