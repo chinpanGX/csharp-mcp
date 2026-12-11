@@ -127,6 +127,29 @@ sealed class FakeUnityProject : IDisposable
         }
     }
 
+    /// <summary>ファイルを読めなくする。戻り値を破棄すると元に戻る。</summary>
+    public static IDisposable MakeUnreadable(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+        var mode = File.GetUnixFileMode(path);
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        return new RestoreMode(path, mode);
+    }
+
+    sealed class RestoreMode(string path, UnixFileMode mode) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, mode);
+            }
+        }
+    }
+
     static IReadOnlyList<string> LoadRuntimeDlls()
     {
         var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;

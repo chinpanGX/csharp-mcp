@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -16,7 +17,7 @@ public sealed record LoadStatus(
     string? Message = null);
 
 /// <summary>
-/// Unity プロジェクトの AdhocWorkspace を持つ。
+/// Unity プロジェクトの <c>Solution</c> を持つ。
 /// 読み取りはそのときの <see cref="Solution"/>（不変）を使うのでロックしない。
 /// 変更（読み込み・ファイルの変更）は 1 つずつ行う（仕様 3.3 の単一ライター）。
 /// </summary>
@@ -27,26 +28,25 @@ public sealed class WorkspaceHost
 
     static readonly DirectoryAnalyzerLoader s_analyzerLoader = new();
 
-    /// <summary>ワークスペースとルート。いっしょに差し替える。</summary>
-    sealed record State(AdhocWorkspace Workspace, string Root);
-
     /// <summary>
-    /// 最後に成功した <see cref="Build"/> が読んだ csproj の形（<see cref="Shape"/>）と、その結果。
-    /// 形が同じ間は、ドキュメントの更新だけで読み直せる。
+    /// 読み込んだ中身。検索が途中の状態を読まないように、1 回で差し替える。
+    /// <c>Workspace.TryApplyChanges</c> は使わない。変更を 1 つずつ反映するうえ、
+    /// 同じファイルを持つプロジェクトの間で本文をそろえ、古い本文を残すことがある。
     /// </summary>
-    sealed record Built(string Shape, LoadStatus Status);
+    /// <param name="Shape">読んだ csproj の <see cref="ShapeOf"/>。次の読み直しで使えなければ null。</param>
+    /// <param name="Status"><see cref="Build"/> の結果。</param>
+    sealed record State(Solution Solution, string Root, string? Shape, LoadStatus Status);
 
     readonly object _writeGate = new();
     readonly object _changesGate = new();
     State? _state;
-    Built? _built;
     Task _changes = Task.CompletedTask;
 
     /// <summary>csproj になく、<see cref="FilesChanged"/> で暫定的に足したファイル（ルートからの相対）。</summary>
     readonly HashSet<string> _looseFiles = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
-    public Solution? Solution => Volatile.Read(ref _state)?.Workspace.CurrentSolution;
+    public Solution? Solution => Volatile.Read(ref _state)?.Solution;
 
     /// <summary><paramref name="root"/> 直下の .csproj を読んでワークスペースを作る。</summary>
     /// 2 回目からは、csproj のファイルの一覧のほかに変わったものがなければ、変わったドキュメントだけを更新する。
@@ -58,53 +58,49 @@ public sealed class WorkspaceHost
         {
             root = Path.GetFullPath(root);
             var previous = _state;
-            var (workspace, status) = LoadIncrementally(root) is { } updated
-                ? (previous!.Workspace, updated)
-                : Build(root);
-            if (workspace is null)
+            var (projects, warnings) = ReadCsprojs(root);
+            if (projects.Count == 0)
             {
-                if (previous is null)
-                {
-                    return status;
-                }
-                return new LoadStatus(
-                    "degraded",
-                    previous.Workspace.CurrentSolution.ProjectIds.Count,
-                    previous.Workspace.CurrentSolution.Projects.Sum(p => p.DocumentIds.Count),
-                    0,
-                    [$"reload failed ({status.Message}); still using the previous projects"]);
+                var message = warnings.Count == 0
+                    ? "no .csproj found at the project root; regenerate project files in Unity (Preferences > External Tools)"
+                    : "no .csproj could be read";
+                return previous is null
+                    ? new LoadStatus("failed", 0, 0, 0, Limit(warnings), message)
+                    : new LoadStatus(
+                        "degraded",
+                        previous.Solution.ProjectIds.Count,
+                        CountDocuments(previous.Solution),
+                        0,
+                        [$"reload failed ({message}); still using the previous projects"]);
             }
-            // 古いワークスペースは、まだ使っている要求があるかもしれないので Dispose しない（GC に任せる）。
-            Volatile.Write(ref _state, new State(workspace, root));
+            // DLL を開く前に控える。開いたあとに変わったら、次の読み直しで形が違うと分かる。
+            var shape = warnings.Count == 0 ? ShapeOf(projects) : null;
+            var updated = shape is not null && previous?.Root == root && previous.Shape == shape
+                ? UpdateDocuments(previous.Solution, projects)
+                : null;
+            var next = updated is null
+                ? Build(root, projects, warnings, shape)
+                : previous! with { Solution = updated, Status = previous.Status with { Documents = CountDocuments(updated) } };
+            Volatile.Write(ref _state, next);
             var loose = _looseFiles.ToList();
             _looseFiles.Clear();
             if (loose.Count > 0)
             {
                 FilesChanged(loose);
             }
-            return status;
+            return next.Status;
         }
     }
 
+    static int CountDocuments(Solution solution) => solution.Projects.Sum(p => p.DocumentIds.Count);
+
     /// <summary>
-    /// csproj の形が前回と同じなら、今のワークスペースのドキュメントを csproj とディスクに合わせる。
-    /// 形が違う、または途中で失敗したら、何も変えずに null を返す（全体を作り直す）。
+    /// ドキュメントを csproj とディスクに合わせる。読めないファイルがあれば null を返す（全体を作り直す）。
     /// </summary>
-    LoadStatus? LoadIncrementally(string root)
+    static Solution? UpdateDocuments(Solution solution, IReadOnlyList<UnityCsproj> projects)
     {
-        if (_built is not { } built || _state is not { } state || state.Root != root)
-        {
-            return null;
-        }
         try
         {
-            var (projects, warnings) = ReadCsprojs(root);
-            if (warnings.Count > 0 || Shape(projects) != built.Shape)
-            {
-                return null;
-            }
-            var solution = state.Workspace.CurrentSolution;
-            var count = 0;
             foreach (var p in projects)
             {
                 var project = solution.Projects.Single(x => x.FilePath == p.Path);
@@ -112,7 +108,6 @@ public sealed class WorkspaceHost
                 var current = project.Documents.ToDictionary(d => d.FilePath!, StringComparer.Ordinal);
                 foreach (var path in ExistingSources(p))
                 {
-                    count++;
                     if (!current.Remove(path, out var document))
                     {
                         solution = solution.AddDocument(CreateDocument(project.Id, path));
@@ -126,7 +121,7 @@ public sealed class WorkspaceHost
                 }
                 solution = solution.RemoveDocuments([.. current.Values.Select(d => d.Id)]);
             }
-            return state.Workspace.TryApplyChanges(solution) ? built.Status with { Documents = count } : null;
+            return solution;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -138,19 +133,34 @@ public sealed class WorkspaceHost
     /// <see cref="Build"/> が csproj から読むもののうち、ソースファイルの一覧を除いたすべて。
     /// ここに漏れがあると、変わったことに気づかず古い結果を返す。
     /// </summary>
-    static string Shape(IReadOnlyList<UnityCsproj> projects)
+    static string ShapeOf(IReadOnlyList<UnityCsproj> projects)
     {
         var stamps = new Dictionary<string, string>(StringComparer.Ordinal);
         string Stamp(string path)
         {
             if (!stamps.TryGetValue(path, out var stamp))
             {
-                var file = new FileInfo(path);
-                stamps[path] = stamp = file.Exists ? $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : path;
+                stamps[path] = stamp = ReadStamp(path);
             }
             return stamp;
         }
-        return string.Join('\n', projects.SelectMany(p => (IEnumerable<string>)
+        static string ReadStamp(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists)
+                {
+                    return path;
+                }
+                return file.Exists ? $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : path;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Guid.NewGuid().ToString(); // 分からないものは、変わったことにする
+            }
+        }
+        var text = string.Join('\n', projects.SelectMany(p => (IEnumerable<string>)
         [
             $"{p.Path}|{p.Name}|{p.AssemblyName}|{p.LangVersion}|{p.Nullable}|{p.AllowUnsafeBlocks}",
             "defines", .. p.DefineConstants,
@@ -158,6 +168,8 @@ public sealed class WorkspaceHost
             "projects", .. p.ProjectReferences,
             "analyzers", .. p.Analyzers.Select(Stamp),
         ]));
+        // 大きなプロジェクトでは何 MB にもなるので、ハッシュだけを持つ
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 
     /// <summary>プロジェクトに入れるソースファイル。</summary>
@@ -184,21 +196,8 @@ public sealed class WorkspaceHost
         return (projects, warnings);
     }
 
-    (AdhocWorkspace? Workspace, LoadStatus Status) Build(string root)
+    static State Build(string root, List<UnityCsproj> projects, List<string> warnings, string? shape)
     {
-        var (projects, warnings) = ReadCsprojs(root);
-        if (projects.Count == 0 && warnings.Count == 0)
-        {
-            return (null, new LoadStatus("failed", 0, 0, 0, [],
-                "no .csproj found at the project root; regenerate project files in Unity (Preferences > External Tools)"));
-        }
-        if (projects.Count == 0)
-        {
-            return (null, new LoadStatus("failed", 0, 0, 0, Limit(warnings), "no .csproj could be read"));
-        }
-
-        // DLL を開く前に控える。開いたあとに変わったら、次の読み直しで形が違うと分かる。
-        var shape = warnings.Count == 0 ? Shape(projects) : null;
         var ids = projects.ToDictionary(p => p.Path, p => ProjectId.CreateNewId(p.Name), StringComparer.OrdinalIgnoreCase);
         var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var analyzers = new Dictionary<string, AnalyzerFileReference>(StringComparer.OrdinalIgnoreCase);
@@ -307,8 +306,7 @@ public sealed class WorkspaceHost
             infos.Sum(i => i.Documents.Count),
             missingReferences.Count,
             Limit(warnings));
-        _built = shape is null ? null : new Built(shape, status);
-        return (workspace, status);
+        return new State(workspace.CurrentSolution, root, shape, status);
     }
 
     static IReadOnlyList<string> Limit(List<string> warnings)
@@ -343,8 +341,7 @@ public sealed class WorkspaceHost
             {
                 return;
             }
-            var workspace = state.Workspace;
-            var solution = workspace.CurrentSolution;
+            var solution = state.Solution;
             foreach (var rel in ExpandDirectories(solution, state.Root, relativePaths))
             {
                 var full = FullPath(state.Root, rel);
@@ -377,10 +374,7 @@ public sealed class WorkspaceHost
                     Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
                 }
             }
-            if (!workspace.TryApplyChanges(solution))
-            {
-                Console.Error.WriteLine("csharp-mcp-worker: failed to apply file changes");
-            }
+            Volatile.Write(ref _state, state with { Solution = solution });
         }
     }
 
@@ -549,6 +543,6 @@ public sealed class WorkspaceHost
         await changes.WaitAsync(ct);
         var state = Volatile.Read(ref _state)
             ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
-        return await ReferenceFinder.FindAsync(state.Root, state.Workspace.CurrentSolution, path, line, column, kind, ct);
+        return await ReferenceFinder.FindAsync(state.Root, state.Solution, path, line, column, kind, ct);
     }
 }

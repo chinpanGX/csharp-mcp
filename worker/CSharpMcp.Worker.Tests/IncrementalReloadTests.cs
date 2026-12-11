@@ -99,6 +99,12 @@ public class IncrementalReloadTests : IDisposable
             t.Core(Sample.HealthPath);
             t.Game(Sample.PlayerPath, Sample.EnemyPath);
         },
+        ["file moved to another project and edited"] = t =>
+        {
+            t._p.Write(Sample.EnemyPath, Sample.Enemy + "\n// edited");
+            t.Core(Sample.HealthPath);
+            t.Game(Sample.PlayerPath, Sample.EnemyPath);
+        },
         ["file shared by two projects"] = t => t.Game(Sample.PlayerPath, Sample.EnemyPath),
         ["file name changed in case only"] = t =>
         {
@@ -117,6 +123,13 @@ public class IncrementalReloadTests : IDisposable
         {
             t._p.Write(NewPath, "public class New {}");
             t._host.FilesChanged([NewPath]);
+            t.Core(Sample.HealthPath, Sample.EnemyPath, NewPath);
+        },
+        ["loose file registered in another project and edited"] = t =>
+        {
+            t._p.Write(NewPath, "public class New {}");
+            t._host.FilesChanged([NewPath]);
+            t._p.Write(NewPath, "public class New { int edited; }");
             t.Core(Sample.HealthPath, Sample.EnemyPath, NewPath);
         },
         ["define"] = t => t.EditCsproj("UNITY_EDITOR;", ""),
@@ -257,15 +270,35 @@ public class IncrementalReloadTests : IDisposable
     }
 
     [Fact]
-    public void DllThatWasLockedIsReadOnTheNextReload()
+    public void ReplacedTargetOfALinkedDllIsReadAgain()
     {
-        if (!OperatingSystem.IsWindows())
+        var target = CopyDll("public class A {}");
+        var link = Path.Combine(_p.Root, "Link.dll");
+        try
         {
-            return; // ほかの OS では、開いているファイルを読めなくする方法がない
+            File.CreateSymbolicLink(link, target);
         }
+        catch (Exception e) when (OperatingSystem.IsWindows() && e is IOException or UnauthorizedAccessException)
+        {
+            return; // Windows では、リンクを作る権限がないことがある（CI にはある）
+        }
+        _p.Csproj("Assembly-CSharp", [Sample.PlayerPath], projectReferences: ["Game.Core"], extraHintPaths: [link]);
+        _host.Load(_p.Root);
+        var ids = Ids();
+        File.Delete(target);
+        CopyDll("public class A { public int Added; public int More; }");
+
+        _host.Load(_p.Root);
+
+        Assert.NotEqual(ids, Ids());
+    }
+
+    [Fact]
+    public void UnreadableDllIsReadOnTheNextReload()
+    {
         var dll = CopyDll("public class A {}");
         _p.Csproj("Assembly-CSharp", [Sample.PlayerPath], projectReferences: ["Game.Core"], extraHintPaths: [dll]);
-        using (File.Open(dll, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (FakeUnityProject.MakeUnreadable(dll))
         {
             Assert.Equal("degraded", _host.Load(_p.Root).State);
         }
