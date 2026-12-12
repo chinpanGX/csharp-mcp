@@ -15,7 +15,9 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
 - **リポジトリの MSBuild のコードを実行する。** `MSBuildWorkspace` は design-time build を行い、プロジェクトの評価と `Compile` までのターゲットを実行します(`dotnet build` と同じ扱い)。
   信頼していないリポジトリで MCP サーバーを起動すると、そのコードが動きます。README と getting-started に明記し、起動時に標準エラーに 1 行出します。
   第1層だけで動かす `--no-semantic` を足します(.NET でもワーカーを起動しない)。
-  **確認待ち**: 既定で実行し、止めたい人が `--no-semantic` を付けるか、既定では実行せず、使いたい人が明示的に有効にするかは、利用者の判断を待っています。
+  **決定: 既定で実行する。** このツールは Serena より軽く速い IDE を目指すので、IDE(Visual Studio、Rider、VS Code の C# 拡張)と同じく、開いたら design-time build を動かします。
+  止めたい人は `--no-semantic` を付けます。IDE は開く前に信頼の確認(VS Code の Workspace Trust など)を出しますが、MCP サーバーは対話できないので、
+  代わりに起動時の標準エラーの 1 行と、README・getting-started の注意で知らせます(C2)。
 - **design-time build は `obj/` を書く。** `GlobalUsings.g.cs`、`AssemblyInfo.cs`、`*.AssemblyReference.cache` などです。restore はしませんが、`obj/` を書かないわけではありません。
   IDE のビルドと同時に走ると、同じファイルを書き合うことがあります。文書に書きます。
 
@@ -249,6 +251,5 @@ B1 では、.NET の新しいファイルをまだプロジェクトに入れま
 
 コンパイル済みの DLL は、宣言の検索だけを入れることに決まりました(逆コンパイルはしない)。[別の計画](dll-declarations-plan.md)にします。
 
-- 既定でリポジトリの MSBuild のコードを実行するか(上の「方針」)。
 - Unity の、ルートの外のローカルパッケージへの参照を捨てたときに、見出し行で知らせるか(Unity の出力が変わる)。
 - 取りこぼしの安全網を Unity でも有効にするか(計測を見て決める。それまでは無効)。
