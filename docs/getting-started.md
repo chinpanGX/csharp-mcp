@@ -122,6 +122,7 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 | `--solution <PATH>` | プリプロセッサシンボルを読む `.csproj`（ルートからの相対パス）。`.sln` を指定すると、その `.sln` と同じフォルダの `.csproj` をすべて読む（`.sln` の中身は読まない）。省略するとルート直下の `.csproj` をすべて読み、1 つもなければ 3 階層下まで探す |
 | `--read-only` | 書き込みをすべて拒否する |
 | `--allow-write <DIR>` | `Assets/` 以外にも書き込みを許可する（複数回指定できる。例: `--allow-write Packages/com.example.mypackage`） |
+| `--no-semantic` | C# ワーカーを起動しない（`find_references` は近似になる） |
 | `--worker <PATH>` | `find_references` に使う C# ワーカーの実行ファイル（既定: 環境変数 `CSHARP_MCP_WORKER`、なければ `csharp-mcp` と同じフォルダの `csharp-mcp-worker`） |
 | `-h`, `--help` | ヘルプ |
 | `-V`, `--version` | バージョン |
