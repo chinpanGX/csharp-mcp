@@ -3,6 +3,7 @@
 //! 標準入出力で MCP を話す。ログは標準エラーに出す（標準出力はプロトコル専用）。
 
 mod cli;
+mod dotnet;
 mod edit;
 mod format;
 mod paths;
@@ -85,8 +86,10 @@ async fn main() -> ExitCode {
         }
     };
 
-    let guard = match PathGuard::new(&opts.root, &opts.write_roots(), opts.read_only) {
-        Ok(g) => g,
+    let unity = workspace::is_unity_root(&opts.root);
+    let guard = match PathGuard::new(&opts.root, &opts.write_roots(unity), opts.read_only) {
+        Ok(g) if unity => g,
+        Ok(g) => g.dotnet(),
         Err(e) => {
             eprintln!("csharp-mcp: cannot open root {}: {e}", opts.root.display());
             return ExitCode::from(2);
@@ -100,11 +103,23 @@ async fn main() -> ExitCode {
         workspace.is_unity,
         workspace.projects.len()
     );
+    for e in &workspace.entries {
+        eprintln!("csharp-mcp: entry: {}", guard.display(e));
+    }
     for w in &workspace.warnings {
         eprintln!("csharp-mcp: warning: {w}");
     }
 
-    let worker = start_worker(&opts, guard.root());
+    let worker = if opts.no_semantic {
+        eprintln!("csharp-mcp: --no-semantic: semantic tools are disabled");
+        None
+    } else if !workspace.is_unity {
+        // .NET のワーカーは C2 で有効にする(docs/dotnet-plan.md)。それまでは構文の層だけで答える
+        eprintln!("csharp-mcp: semantic tools are not available for .NET projects yet");
+        None
+    } else {
+        start_worker(&opts, guard.root())
+    };
     let mut ctx = Context::new(guard, workspace);
     ctx.worker = worker.clone();
     let server = server::Server::new(ctx);

@@ -34,6 +34,13 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 検索と一覧では、次のフォルダを見ません: `Library/`（`Library/PackageCache/` は検索の対象）、`Temp/`、`Logs/`、`obj/`、`bin/`、`UserSettings/`、`Builds/`、`.git/` などの隠しフォルダ、`Samples~` のように名前が `~` で終わるフォルダ。シンボリックリンクのフォルダもたどりません。
 
+Unity のプロジェクト(ルートに `Assets/` と `ProjectSettings/ProjectVersion.txt` がある)でなければ .NET のプロジェクトとして扱い、次のように変わります([.NET 対応の計画](dotnet-plan.md))。
+
+- 見ないフォルダは、どの深さの `bin/`、`obj/`、`node_modules/` と、`.` で始まる名前のフォルダです(Unity 用の `Library/`、`Temp/` などは見ます)
+- 結果はパスの順に並べます(`Assets/` を先にしない)
+- 書き込める場所の既定はルート全体です。見ないフォルダの中は、どの深さでも書き込めません
+- 第2層(`find_references`)はまだ使えません。`[STATUS:LOADING_FALLBACK]` で近似します
+
 ---
 
 ## search_symbols
@@ -220,3 +227,6 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 | `[WARN:DEGRADED]` | 第2層の読み込みが不完全（参照 DLL が欠けているなど） |
 | `[NOTE:UNITY_IMPLICIT_REF]` | Unity がコードを通さず使うシンボル（メッセージメソッド、シリアライズされるフィールド） |
 | `[STATUS:LOADING_FALLBACK]` | 第2層が使えないので、第1層の識別子の一致で近似した |
+| `[WARN:SYMBOLS_GUESSED]` | .NET: `#if` を、csproj から推測したシンボル(最初のターゲット、`DefineConstants`、`DEBUG`、`TRACE`)で評価した。`Directory.Build.props` や条件は読まないので、外れることがある。`#if` のあるファイルを含む応答(`get_outline`、`get_symbol_body`、`search_symbols`)のたびに付く |
+| `[WARN:SOLUTION_CHOSEN]` | .NET: ルートにソリューションが複数あるので、名前順で最初のものを使った(`others` に残り)。`--solution` で選べる。`find_references` には毎回、ほかの応答には最初の 1 回だけ付く |
+| `[NOTE:NO_SOLUTION]` | .NET: ルートに `.sln` / `.slnx` がないので、ルートの下の全 `.csproj` を使った(`csproj` に数)。付き方は `SOLUTION_CHOSEN` と同じ |
