@@ -30,7 +30,7 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 ### パス
 
-パスは Unity プロジェクトのルートからの相対パス（`Assets/Scripts/Player.cs`）で指定します。ルート配下の絶対パスも使えます。ルートの外は読めません。
+パスはプロジェクトのルートからの相対パス（`Assets/Scripts/Player.cs`）で指定します。ルート配下の絶対パスも使えます。ルートの外は読めません。
 
 検索と一覧では、次のフォルダを見ません: `Library/`（`Library/PackageCache/` は検索の対象）、`Temp/`、`Logs/`、`obj/`、`bin/`、`UserSettings/`、`Builds/`、`.git/` などの隠しフォルダ、`Samples~` のように名前が `~` で終わるフォルダ。シンボリックリンクのフォルダもたどりません。
 
@@ -142,8 +142,8 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 | :--- | :--- | :--- |
 | `path` | ○ | 書き換える .cs ファイル |
 | `action` | ○ | 下の表のどれか |
-| `anchor` | `add_usings` 以外 | 対象のアンカー |
-| `expected_hash` | ○ | 楽観ロック。アンカー末尾の 6 桁（`add_usings` では `get_outline` の `file_hash`） |
+| `anchor` | `add_usings` 以外 | 対象のアンカー。ファイル内で一意なら単純名（`Move`）や修飾名（`Player.Move`）でも構いません |
+| `expected_hash` | `add_usings` と、末尾に `#hash` のないアンカーのとき | 楽観ロック。アンカー末尾の 6 桁（`add_usings` では `get_outline` の `file_hash`）。省くと、アンカーの末尾の `#hash` を使います |
 | `new_code` | `delete_member` 以外 | 新しいコード |
 
 | action | 内容 |
@@ -158,8 +158,13 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 成功すると 1 行を返します。
 
 ```text
-OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerController.cs | new_anchor=M:Game.PlayerController.Move(Vector2,float)#f28c90 | file_hash=77a1bc04 | lines=L45-L71
+OK | hash=f28c90 | file_hash=77a1bc04 | lines=L45-L71
 ```
+
+- `hash` は、書き換えたあとの宣言のハッシュです。同じ宣言を続けて書き換えるときの `expected_hash` に使います。`replace_body` と `replace_member` で、宣言の名前と引数が変わらなかったときに返します
+- 名前、種類、引数が変わったとき（`replace_member`）と、足したメンバー（`insert_after` / `insert_before`）は、`hash` の代わりに `new_anchor=M:Game.PlayerController.Move(Vector2)#f28c90` を返します
+- `delete_member` は消した行の範囲（`removed=L45-L71`）を、`add_usings` は足した名前空間（`added=...`）を返します
+- `file_hash` は、書き換えたあとのファイルのハッシュです（`add_usings` の `expected_hash` に使う）
 
 ### 書き込みの安全策
 
@@ -169,7 +174,7 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
   - `new_code` 単体に構文エラーがある、または `#if` / `#endif` の対応が取れていない
   - 置き換えた後のファイルで、構文エラーや `#if` の不整合が増える
   - 読み込んでから書き込むまでの間に、ファイルが変わった
-- 書き込めるのは `Assets/` と `--allow-write` で指定したフォルダの .cs だけです。`Library/`、`Temp/`、`.git/` などには書き込めません。シンボリックリンク、読み取り専用のファイル（バージョン管理でチェックアウトしていないファイルなど）、UTF-8 でないファイルも拒否します
+- 書き込めるのは、Unity では `Assets/`、.NET ではルート全体と、`--allow-write` で指定したフォルダの .cs だけです。`Library/`、`Temp/`、`.git/`(.NET では見ないフォルダ)などには書き込めません。シンボリックリンク、読み取り専用のファイル（バージョン管理でチェックアウトしていないファイルなど）、UTF-8 でないファイルも拒否します
 - 書き込みは 1 つずつ行います。同じフォルダの一時ファイルに書いてから、元のファイルと置き換えます
 - `int a, b;` のように 1 つの宣言に複数の名前がある場合、他の名前が消えてしまう削除や置き換えは拒否します
 

@@ -34,17 +34,17 @@ cargo build --release
 
 ## Claude Code に登録する
 
-Unity プロジェクトのフォルダ（`Assets/` と `ProjectSettings/` があるフォルダ）で実行します。
+Unity プロジェクトのフォルダ（`Assets/` と `ProjectSettings/` があるフォルダ）か、.NET のプロジェクトのフォルダ（[.NET のプロジェクトで使うとき](#net-のプロジェクトで使うとき)）で実行します。
 
 ```sh
-cd /path/to/YourUnityProject
+cd /path/to/YourProject
 claude mcp add csharp-mcp -- csharp-mcp
 ```
 
 `--` より後ろが、サーバーを起動するコマンドです。`--root` を省略すると、Claude Code を起動したフォルダが対象になります。別のフォルダを対象にするときは `--root` を付けます。
 
 ```sh
-claude mcp add csharp-mcp -- csharp-mcp --root /path/to/YourUnityProject
+claude mcp add csharp-mcp -- csharp-mcp --root /path/to/YourProject
 ```
 
 チームで共有したいときは `--scope project` を付けると、プロジェクト直下の `.mcp.json` に書かれます。
@@ -92,7 +92,7 @@ dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
 すでに登録してあるときは、`claude mcp remove csharp-mcp` で消してから登録し直します。
 
 ```sh
-cd /path/to/YourUnityProject
+cd /path/to/YourProject
 # macOS
 claude mcp add csharp-mcp -- csharp-mcp --worker /path/to/csharp-mcp/target/worker/csharp-mcp-worker
 # Windows
@@ -107,7 +107,7 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 2. 環境変数 `CSHARP_MCP_WORKER`
 3. `csharp-mcp` 本体と同じフォルダの `csharp-mcp-worker`（Windows では `csharp-mcp-worker.exe`）
 
-ワーカーは、Unity が生成した `.csproj` を読みます。`.csproj` がないときは、Unity で **Preferences > External Tools > Regenerate project files** を実行してください。
+Unity のプロジェクトでは、ワーカーは Unity が生成した `.csproj` を読みます(.NET のプロジェクトは[下](#net-のプロジェクトで使うとき))。`.csproj` がないときは、Unity で **Preferences > External Tools > Regenerate project files** を実行してください。
 
 動いているかは、`find_references` の答えで確かめられます。答えの先頭に並ぶ `[...]` の行に `[STATUS:LOADING_FALLBACK]` がなければ、ワーカーが答えています。
 起動した直後は読み込み中なので、読み込みが終わるまでは近似になります。付いたままのときは、[トラブルシューティング](unity.md#find_references-に-statusloading_fallback-が付く) を見てください。
@@ -132,6 +132,14 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 - `.csproj`、`*.props`、`*.targets`、ソリューション、`global.json`、`NuGet.config`、`packages.lock.json`、`project.assets.json` が変わると、裏で読み直します。
   読み直しの間も `find_references` は前の中身(ファイルの変更は当たっている)で答え、`[NOTE:RELOADING]` を付けます
 - SDK がなくて読み込みに失敗したあとに SDK を入れたときは、MCP サーバー(Claude Code)を起動し直してください
+- ワーカーは design-time build のために別のプロセス(BuildHost)を起動します。ふつうは読み込みが終わると自分で終わります。
+  リポジトリの target が止まって読み込みが終わらないときも、MCP サーバーを終了すると BuildHost とその子は止まります。
+  ただし macOS でワーカーだけが強制終了されたときは、target が終わるまで残ることがあります。読み直しで前の読み込みを取り消したときは、target が終わるか MCP サーバーが終わるまで残ります
+- 複数ターゲット(`TargetFrameworks`)のプロジェクトは、ターゲットごとに読みます。`find_references` は全ターゲットの結果をまとめ、
+  `#if` の注記と第1層の評価は最初のターゲット(csproj に書いた順)のシンボルで行います(`[NOTE:FIRST_TARGET]`)
+- ワーカーの読み込みが終わるまでは、`#if` のシンボルを csproj から推測します(`[WARN:SYMBOLS_GUESSED]`)。`Directory.Build.props` や条件は読まないので、外れることがあります
+- `find_references` が返さないもの: ソースジェネレーターの出力、XAML / Razor / `.cshtml` からの参照(プロジェクトにあれば `[NOTE:NOT_SEARCHED]`)、
+  ルートの外のファイル(`[WARN:OUTSIDE_ROOT]`)、`obj/` の下の生成ファイル(`[NOTE:GENERATED_EXCLUDED]`)。見出し行は[ツールリファレンス](tools.md#見出し行の一覧)にあります
 
 ## コマンドラインオプション
 
@@ -140,7 +148,7 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 | `--root <DIR>` | 対象の Unity プロジェクト、または .NET のプロジェクトのフォルダ（既定: 現在のフォルダ） |
 | `--solution <PATH>` | Unity: プリプロセッサシンボルを読む `.csproj`（ルートからの相対パス）。`.sln` を指定すると、その `.sln` と同じフォルダの `.csproj` をすべて読む（`.sln` の中身は読まない）。省略するとルート直下の `.csproj` をすべて読み、1 つもなければ 3 階層下まで探す。.NET: 読み込む `.csproj` / `.sln` / `.slnx` / `.slnf` |
 | `--read-only` | 書き込みをすべて拒否する |
-| `--allow-write <DIR>` | `Assets/` 以外にも書き込みを許可する（複数回指定できる。例: `--allow-write Packages/com.example.mypackage`） |
+| `--allow-write <DIR>` | 既定(Unity は `Assets/`、.NET はルート全体)のほかにも書き込みを許可する（複数回指定できる。例: `--allow-write Packages/com.example.mypackage`） |
 | `--no-semantic` | C# ワーカーを起動しない（`find_references` は近似になる）。.NET のプロジェクトで、リポジトリの MSBuild のコードを動かしたくないときにも使う |
 | `--worker <PATH>` | `find_references` に使う C# ワーカーの実行ファイル（既定: 環境変数 `CSHARP_MCP_WORKER`、なければ `csharp-mcp` と同じフォルダの `csharp-mcp-worker`） |
 | `-h`, `--help` | ヘルプ |

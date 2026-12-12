@@ -46,7 +46,7 @@ sealed class DotnetProbe : IDisposable
 
     /// <summary>
     /// design-time build で止まる(<c>go</c> ができるまで、最大 5 分待つ)プロジェクトを <see cref="HangPath"/> に書く。リポジトリの target がハングした場面の代わり。
-    /// 止まる前に同じフォルダに <c>hung</c> を作る。<c>go</c> は <see cref="Dispose"/> でも作る(テストのあとに止まったプロセスを残さない)。restore では止まらない。
+    /// 止まる前に同じフォルダに <c>hung</c> を作り、待っているプロセスの ID を <c>pid</c> に書く。<c>go</c> は <see cref="Dispose"/> でも作る(テストのあとに止まったプロセスを残さない)。restore では止まらない。
     /// </summary>
     public void WriteHangingProject() =>
         Write(HangPath, """
@@ -56,8 +56,8 @@ sealed class DotnetProbe : IDisposable
               </PropertyGroup>
               <Target Name="HangInDesignTimeBuild" Condition="'$(DesignTimeBuild)' == 'true' And !Exists('$(MSBuildThisFileDirectory)go')">
                 <Touch Files="$(MSBuildThisFileDirectory)hung" AlwaysCreate="true" />
-                <Exec Command="powershell -NoProfile -Command &quot;while (-not (Test-Path go) -and $i++ -lt 300) { Start-Sleep 1 }&quot;" Condition="'$(OS)' == 'Windows_NT'" />
-                <Exec Command="i=0; while [ ! -f go ] &amp;&amp; [ $i -lt 300 ]; do sleep 1; i=`expr $i + 1`; done" Condition="'$(OS)' != 'Windows_NT'" />
+                <Exec Command="powershell -NoProfile -Command &quot;$PID | Set-Content pid; while (-not (Test-Path go) -and $i++ -lt 300) { Start-Sleep 1 }&quot;" Condition="'$(OS)' == 'Windows_NT'" />
+                <Exec Command="echo $$ &gt; pid; i=0; while [ ! -f go ] &amp;&amp; [ $i -lt 300 ]; do sleep 1; i=`expr $i + 1`; done" Condition="'$(OS)' != 'Windows_NT'" />
               </Target>
             </Project>
             """);

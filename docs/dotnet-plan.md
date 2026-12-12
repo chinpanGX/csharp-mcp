@@ -24,7 +24,10 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
   新しい読み込み(csproj が変わって届く `reload`)が来たら、前の読み込みを取り消します(IDE でプロジェクトを開き直すのと同じ)。時間切れは設けません。
   始まったビルドの途中では BuildHost が取り消しを受け付けないので、ワーカーは待つのをやめて先に進みます。止まった BuildHost とその子は、target が終わるまで残ります。
   **C2b で確かめたこと**: design-time build の途中でワーカーが止められると(MCP サーバーを強制終了したときなど)、BuildHost は親がいなくなったあとも残ります(Windows で 10 分以上残った)。
-  読み込みが終わったあとに止めたときは残りませんでした。既知の漏れで、ワーカーが終わるときに BuildHost を止めるのは別の PR で直します。そのあいだ、取り消した側のビルドと新しいビルドが、同じ `obj/` を同時に書くことがあります。
+  読み込みが終わったあとに止めたときは残りませんでした。
+  **直したこと**: ワーカーが終わるときに、BuildHost とその子を止めます。Windows では、ワーカーが起動の最初に自分を Job Object(最後のハンドルが閉じたら中のプロセスをすべて止める)に入れ、子はそれを受け継ぎます。強制終了されたときも止まります。
+  macOS では、標準入力が閉じて終わるときに子のプロセスの木を止めます。macOS でワーカーが強制終了(SIGKILL)されたときは止められません(Rust は標準入力を閉じて終わらせるので、ふつうはこちらを通る)。
+  読み直しで前の読み込みを取り消したときは、ワーカーが動いているあいだ BuildHost が残ります。そのあいだ、取り消した側のビルドと新しいビルドが、同じ `obj/` を同時に書くことがあります。
 - **SDK の解決でネットワークに出ることがある。** `Sdk="Name/1.0"` のような NuGet の SDK は、design-time build のときに NuGet から取ってきます(IDE と同じ)。README に書きます(C2b)。
 
 ### 試作で確かめたこと(スクラッチパッド、Windows、.NET SDK 10.0.404、Roslyn 5.12.0)
@@ -315,7 +318,7 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | C1 | Rust: 種類の判定、入口、除外の名前、検索するフォルダと並び順、書き込める場所、`--no-semantic`、`#if` のシンボルの推測と `[WARN:SYMBOLS_GUESSED]`。**この PR では .NET のときワーカーを起動しない**(第1層だけで正しく動く状態にする) |
 | C2a | Rust: `initialize` の `kind` と入口、`kinds` の確かめ、`projects` の受け取り、世代、見出し行(`RELOADING`、`NOT_SEARCHED`、`OUTSIDE_ROOT`、`GENERATED_EXCLUDED`、`FIRST_TARGET`、`NOT_IN_PROJECT`、`find_references` の `PREPROCESSOR`)、バイト位置と聞き直し。ワーカーはまだ起動しない(偽のワーカーで確かめる) |
 | C2b | Rust: 監視、取りこぼしの安全網、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E。.NET の実規模の計測 |
-| D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
+| D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など)。BuildHost を残さない直しと一緒に入れた |
 
 B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。
 消えてから戻ったファイル(`git stash` と `stash pop`、ブランチの切り替えなど)だけは、元のプロジェクトに戻します。そのため **C2b(.NET のワーカーを有効にする)は B3a と B3b のあとにマージします**。

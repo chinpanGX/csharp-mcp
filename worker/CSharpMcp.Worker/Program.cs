@@ -28,13 +28,21 @@ public static class Program
         // ほかの何よりも先に標準出力を確保し、Console.Out は標準エラーに向ける。
         // Roslyn やアナライザーが Console に書いても、プロトコルの流れを壊さない。
         var protocolOut = Console.OpenStandardOutput();
+        ChildProcesses.TieToThisProcess();
         Console.SetOut(Console.Error);
 
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         await using var output = new StreamWriter(protocolOut, utf8) { AutoFlush = true, NewLine = "\n" };
         var server = new WorkerServer(input, output);
-        await server.RunAsync();
+        try
+        {
+            await server.RunAsync();
+        }
+        finally
+        {
+            ChildProcesses.KillChildren();
+        }
         return 0;
     }
 }

@@ -282,6 +282,7 @@ public class IncrementalReloadTests : IDisposable
         Assert.Same(before, _host.Solution);
     }
 
+    // 大文字小文字を区別しないファイルシステム(Windows と、macOS の既定)が前提
     [Fact]
     public async Task PathInAnotherCaseUpdatesTheFile()
     {

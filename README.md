@@ -1,8 +1,8 @@
 # csharp-mcp
 
-Unity プロジェクトの C# コードを、AI コーディングエージェント（Claude Code など）が**速く・少ないトークンで**検索・理解・編集するための MCP サーバーです。
+Unity と .NET のプロジェクトの C# コードを、AI コーディングエージェント（Claude Code など）が**速く・少ないトークンで**検索・理解・編集するための MCP サーバーです。
 
-- 対象: C# のみ / Unity プロジェクト(.NET のプロジェクトにも対応を進めています。[注意](docs/getting-started.md#net-のプロジェクトで使うとき))
+- 対象: C# のみ / Unity プロジェクトと、.NET のプロジェクト(SDK 形式の `.csproj`、`.sln` / `.slnx` / `.slnf`。[注意](docs/getting-started.md#net-のプロジェクトで使うとき))
 - 対応 OS: macOS / Windows
 - 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）。参照検索（第2層）は C#（Roslyn）のワーカーで、別に入れます
 
@@ -12,14 +12,14 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 
 | ツール | 内容 |
 | :--- | :--- |
-| `search_symbols` | 型・メンバーを名前で探す（完全一致 → 前方一致 → 部分一致、`Assets/` 優先） |
+| `search_symbols` | 型・メンバーを名前で探す（完全一致 → 前方一致 → 部分一致。Unity では `Assets/` 優先） |
 | `search_pattern` | 正規表現で行を探し、その行を含むメンバーも返す |
 | `get_outline` | ファイルやフォルダの型・メンバーの一覧（行番号・アンカー・1 行のシグネチャ） |
 | `get_symbol_body` | 指定したメンバーの本文だけを返す |
 | `edit_symbol` | メンバー単位の書き換え（本文の置き換え・挿入・削除・using 追加）。改行コード・BOM・インデントを保ち、構文エラーになる編集は書き込まない |
 | `find_references` | 参照・呼び出し・書き込み・実装を探す（第2層の C# ワーカーが必要。読み込み中やワーカーがないときは識別子の一致で近似） |
 
-`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。コンパイル診断（`get_diagnostics`）は今後追加する予定です。
+`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。.NET のプロジェクトでは、`#if` のシンボルを csproj から読みます。コンパイル診断（`get_diagnostics`）は今後追加する予定です。
 
 ## はじめかた
 
@@ -27,8 +27,8 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 # Rust（https://rustup.rs）を入れてから
 cargo install --locked --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
 
-# Unity プロジェクトのフォルダで Claude Code に登録
-cd /path/to/YourUnityProject
+# Unity か .NET のプロジェクトのフォルダで Claude Code に登録
+cd /path/to/YourProject
 claude mcp add csharp-mcp -- csharp-mcp
 ```
 
@@ -40,7 +40,7 @@ cd csharp-mcp
 dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
 
 # ワーカーの場所を付けて登録し直す（Windows では csharp-mcp-worker.exe）
-cd /path/to/YourUnityProject
+cd /path/to/YourProject
 claude mcp remove csharp-mcp
 claude mcp add csharp-mcp -- csharp-mcp --worker /path/to/csharp-mcp/target/worker/csharp-mcp-worker
 ```
