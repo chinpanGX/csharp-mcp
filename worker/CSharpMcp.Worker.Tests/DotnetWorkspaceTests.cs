@@ -233,6 +233,26 @@ public class DotnetWorkspaceFailureTests
     }
 
     [Fact]
+    public async Task ByteOffsetWorksInAFileWithBomAndAnInvalidByte()
+    {
+        using var p = DotnetProbe.Create();
+        // BOM 付き UTF-8 に、UTF-8 として正しくないバイト(0xFF)が 1 つある。読み込みでは U+FFFD に置き換わる
+        byte[] content = [0xEF, 0xBB, 0xBF, .. "namespace App;\npublic static class Bad\n{\n    /* "u8, 0xFF, .. " */ public static int Odd() => 1;\n}\n"u8];
+        File.WriteAllBytes(p.Full("App/Bad.cs"), content);
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        var offset = content.AsSpan().IndexOf("Odd()"u8);
+
+        var result = await host.FindReferencesAsync("App/Bad.cs", 1, 1, "all", CancellationToken.None, byteOffset: offset);
+
+        Assert.Equal("Odd", result.Symbol.Name);
+        // BOM の途中は、文字の途中と同じく要求の誤り
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            host.FindReferencesAsync("App/Bad.cs", 1, 1, "all", CancellationToken.None, byteOffset: 1));
+        Assert.Equal(RpcException.InvalidParams, e.Code);
+    }
+
+    [Fact]
     public async Task ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused()
     {
         using var p = DotnetProbe.Create();

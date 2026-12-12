@@ -30,7 +30,7 @@ internal static class DotnetLoader
         try
         {
             // 始まった design-time build の途中では、BuildHost は取り消しを受け付けない(target が止まると、取り消しても戻らなかった)。
-            // 待つのをやめて抜け出す。shortcut: 止まった BuildHost とその子は、target が終わるかワーカーが終わるまで残る。
+            // 待つのをやめて抜け出す。shortcut: 止まった BuildHost とその子は、target が終わるまで残る(ワーカーが終わったときに消えるかは未確認)。
             // 残すのが問題になったら、BuildHost のプロセスを探して止める
             var open = Task.Run(() => Open(paths, warnings, ct), CancellationToken.None);
             _ = open.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);

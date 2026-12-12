@@ -428,13 +428,16 @@ public sealed class WorkspaceHost
                             ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, Text()))
                             : solution.RemoveDocuments([.. existing]);
                     }
-                    else if (exists && state.Dotnet && _removedDotnetFiles.Remove(full, out var projects))
+                    else if (exists && state.Dotnet && _removedDotnetFiles.TryGetValue(full, out var projects))
                     {
-                        // 消えて戻ったファイル(git stash と stash pop、ブランチの切り替えなど)は、元のプロジェクトに戻す
+                        // 消えて戻ったファイル(git stash と stash pop、ブランチの切り替えなど)は、元のプロジェクトに戻す。
+                        // 読めなかったら(ロック中など)記録を残し、次の変更で入れ直す
+                        var text = Text();
                         foreach (var id in projects.Where(id => solution.ContainsProject(id)))
                         {
-                            solution = solution.AddDocument(CreateDocument(id, full, Text()));
+                            solution = solution.AddDocument(CreateDocument(id, full, text));
                         }
+                        _removedDotnetFiles.Remove(full);
                     }
                     // shortcut: .NET の新しいファイルはまだ入れない(csproj の既定の取り込みを見て入れるのは、次の段階)
                     else if (exists && IsSource(full) && !state.Dotnet)
@@ -652,13 +655,21 @@ public sealed class WorkspaceHost
         {
             throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is out of range (0-{bytes.Length})");
         }
-        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。例外を出さないよう、置き換えで数える。
+        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。例外を出さないよう、そのときだけ U+FFFD に置き換えて数える
+        // (ほかは読んだときと同じ置き換えのまま。違う置き換えにすると、下の比較で本文が違うと誤る)。
         // 複製して設定を変える(コードページの番号から作り直すと、その文字コードが登録されているかに左右される)
         var loaded = text.Encoding ?? Encoding.UTF8;
         var encoding = (Encoding)loaded.Clone();
-        encoding.DecoderFallback = DecoderFallback.ReplacementFallback;
+        if (loaded.DecoderFallback is DecoderExceptionFallback)
+        {
+            encoding.DecoderFallback = new DecoderReplacementFallback("\uFFFD");
+        }
         var preamble = loaded.GetPreamble();
         var skip = bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
+        if (offset > 0 && offset < skip)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is inside the byte order mark of {path}");
+        }
         // Rust はディスクのバイトで位置を出す。読み込み済みの本文が古い(filesChanged がまだ届いていない)と、別のシンボルを指してしまう
         if (!text.ContentEquals(SourceText.From(encoding.GetString(bytes, skip, bytes.Length - skip))))
         {
