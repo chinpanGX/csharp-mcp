@@ -230,3 +230,11 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 | `[WARN:SYMBOLS_GUESSED]` | .NET: `#if` を、csproj から推測したシンボル(最初のターゲット、`DefineConstants`、`DEBUG`、`TRACE`)で評価した。`Directory.Build.props` や条件は読まないので、外れることがある。`#if` のあるファイルを含む応答(`get_outline`、`get_symbol_body`、`search_symbols`)のたびに付く |
 | `[WARN:SOLUTION_CHOSEN]` | .NET: ルートにソリューションが複数あるので、名前順で最初のものを使った(`others` に残り)。`--solution` で選べる。`find_references` には毎回、ほかの応答には最初の 1 回だけ付く |
 | `[NOTE:NO_SOLUTION]` | .NET: ルートに `.sln` / `.slnx` がないので、ルートの下の全 `.csproj` を使った(`csproj` に数)。付き方は `SOLUTION_CHOSEN` と同じ |
+| `[NOTE:FIRST_TARGET]` | .NET: ターゲットが複数のプロジェクトのファイルの `#if` を、最初のターゲット(`target`、csproj に書いた順)のシンボルで評価した。ほかのターゲットでは違うことがある |
+| `[NOTE:NOT_IN_PROJECT]` | .NET: 読み込んだどのプロジェクトにも入っていないファイル(`path`)の `#if` を、シンボルなしで評価した |
+| `[NOTE:RELOADING]` | .NET: `find_references` が、読み直しの最中なので前の中身で答えた(ファイルの変更は当たっている) |
+| `[NOTE:NOT_SEARCHED]` | .NET: `find_references` は、ソースジェネレーターの出力や XAML / Razor からの参照を返さない。プロジェクトにあるもの(`kinds`: `generators`、`xaml`、`razor`、`cshtml`)を知らせる |
+| `[WARN:OUTSIDE_ROOT]` | .NET: `find_references` で、ルートの外のファイルの参照(`count` 件)を出していない |
+| `[NOTE:GENERATED_EXCLUDED]` | .NET: `find_references` で、`obj/` の下の生成ファイルの参照(`count` 件)を出していない |
+
+.NET の `find_references` では、表示したファイルに無効な `#if` の分岐があると `[NOTE:PREPROCESSOR inactive_branches=N files=M]` が付きます(読み込む構成は Debug だけなので、その中の参照は返らない)。

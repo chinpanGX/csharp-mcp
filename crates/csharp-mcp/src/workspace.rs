@@ -10,6 +10,7 @@ use std::sync::Arc;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
+use crate::format::header;
 use crate::{dotnet, paths};
 
 /// 走査しないディレクトリ（仕様 3.3 の監視除外と同じ）。
@@ -53,6 +54,50 @@ pub struct Workspace {
     pub symbols_guessed: bool,
     /// .NET: csproj のフォルダ(`file_key`)と `projects` の添字。深いものが先。
     project_dirs: Vec<(String, usize)>,
+    /// シンボルとファイルの対応の世代。変わったら、キャッシュのファイルを解析し直す。
+    pub generation: u64,
+    /// .NET: ワーカーから届いた `projects` から作った対応。届くまでは None(推測)。
+    confirmed: Option<Confirmed>,
+    root: PathBuf,
+}
+
+/// シンボルと、ターゲットが複数の csproj なら最初のターゲット。
+type Symbols = (Arc<HashSet<String>>, Option<String>);
+
+/// `projects` から作った、ファイルとシンボルの対応。
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Confirmed {
+    /// `file_key` → シンボルと、ターゲットが複数の csproj なら最初のターゲット。
+    by_file: HashMap<String, Symbols>,
+    /// 読み込んだときに csproj のフォルダの下にあったのに、どのプロジェクトにも入っていないファイル(`Compile Remove` など)。
+    removed: HashSet<String>,
+    /// csproj のフォルダ(深い順)と、その最初のターゲットのシンボル。あとで足されたファイルに使う。
+    folders: Vec<(String, Symbols)>,
+}
+
+impl Confirmed {
+    fn folder_of(&self, key: &str) -> Option<&Symbols> {
+        self.folders
+            .iter()
+            .find(|(dir, _)| is_under(key, dir))
+            .map(|(_, s)| s)
+    }
+
+    /// シンボルと最初のターゲット。どのプロジェクトにもないファイルは None。
+    fn lookup(&self, key: &str) -> Option<(&Arc<HashSet<String>>, &Option<String>)> {
+        if let Some((d, t)) = self.by_file.get(key) {
+            return Some((d, t));
+        }
+        if self.removed.contains(key) {
+            return None;
+        }
+        self.folder_of(key).map(|(d, t)| (d, t))
+    }
+}
+
+/// `key`(`file_key`)が `dir` の下か。
+fn is_under(key: &str, dir: &str) -> bool {
+    key.len() > dir.len() && key.starts_with(dir) && key.as_bytes()[dir.len()] == b'/'
 }
 
 /// `Assets/` と `ProjectSettings/ProjectVersion.txt` があれば Unity のプロジェクト。
@@ -150,6 +195,7 @@ impl Workspace {
     fn load_dotnet(root: &Path, solution: Option<&Path>) -> Self {
         let entries = dotnet::find_entries(root, solution);
         let mut ws = Workspace {
+            root: root.to_path_buf(),
             entries: entries.paths,
             entry_headers: entries.headers,
             warnings: entries.warnings,
@@ -187,18 +233,125 @@ impl Workspace {
         ws
     }
 
+    /// ワーカーから届いた `projects` で、推測を置き換えた Workspace。`sources` は今ある .cs(外されたファイルを見分ける)。
+    pub fn with_projects(
+        &self,
+        root: &Path,
+        projects: &[crate::worker::WorkerProject],
+        sources: &[PathBuf],
+    ) -> Workspace {
+        let path_of = |p: &str| {
+            let path = Path::new(p);
+            if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                root.join(p)
+            }
+        };
+        // csproj ごとにまとめ、ターゲットを csproj に書かれた順に並べる
+        let mut groups: Vec<(&str, Vec<&crate::worker::WorkerProject>)> = Vec::new();
+        for p in projects {
+            let key = p.csproj.as_deref().unwrap_or(&p.name);
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, g)) => g.push(p),
+                None => groups.push((key, vec![p])),
+            }
+        }
+        let mut c = Confirmed::default();
+        for (_, g) in &mut groups {
+            g.sort_by_key(|p| p.target_order);
+            let several = g.len() > 1;
+            let mut first = None;
+            for p in g.iter() {
+                let defines: Arc<HashSet<String>> = Arc::new(p.symbols.iter().cloned().collect());
+                let target = several.then(|| p.target.clone().unwrap_or_else(|| p.name.clone()));
+                for d in &p.documents {
+                    c.by_file
+                        .entry(file_key(&path_of(d)))
+                        .or_insert_with(|| (defines.clone(), target.clone()));
+                }
+                first.get_or_insert((defines, target));
+            }
+            if let (Some(csproj), Some((defines, target))) = (&g[0].csproj, first)
+                && let Some(dir) = path_of(csproj).parent()
+            {
+                c.folders.push((file_key(dir), (defines, target)));
+            }
+        }
+        c.folders
+            .sort_by_key(|(dir, _)| std::cmp::Reverse(dir.len()));
+        for s in sources {
+            let key = file_key(s);
+            if !c.by_file.contains_key(&key) && c.folder_of(&key).is_some() {
+                c.removed.insert(key);
+            }
+        }
+        let mut ws = self.clone();
+        ws.symbols_guessed = false;
+        if self.confirmed.as_ref() != Some(&c) {
+            ws.generation = self.generation + 1;
+        }
+        ws.confirmed = Some(c);
+        ws
+    }
+
+    /// .NET で、`#if` のあるファイル(`display` はルートからの相対)に付ける見出し行:
+    /// 推測したシンボルで評価した、最初のターゲットで評価した、どのプロジェクトにもないのでシンボルなしで評価した。
+    pub fn note_for(&self, display: &str) -> Option<String> {
+        if self.is_unity {
+            return None;
+        }
+        let Some(c) = &self.confirmed else {
+            return Some(header(
+                "WARN",
+                "SYMBOLS_GUESSED",
+                &[(
+                    "note",
+                    "#if was evaluated with symbols guessed from the .csproj files (first target, DefineConstants, DEBUG, TRACE); Directory.Build.props and conditions are not read, and files outside every .csproj folder get no symbols".to_string(),
+                )],
+            ));
+        };
+        match c.lookup(&file_key(&self.root.join(display))) {
+            Some((_, Some(target))) => Some(header(
+                "NOTE",
+                "FIRST_TARGET",
+                &[
+                    ("target", target.clone()),
+                    (
+                        "note",
+                        "#if was evaluated for the first target of the project; other targets may differ".to_string(),
+                    ),
+                ],
+            )),
+            Some((_, None)) => None,
+            None => Some(header(
+                "NOTE",
+                "NOT_IN_PROJECT",
+                &[
+                    ("path", display.to_string()),
+                    (
+                        "note",
+                        "no loaded project compiles this file; #if was evaluated without symbols".to_string(),
+                    ),
+                ],
+            )),
+        }
+    }
+
     /// このファイルに適用するシンボル。
     pub fn defines_for(&self, file: &Path) -> Arc<HashSet<String>> {
+        if let Some(c) = &self.confirmed {
+            return c
+                .lookup(&file_key(file))
+                .map(|(d, _)| d.clone())
+                .unwrap_or_else(|| self.fallback.clone());
+        }
         if !self.is_unity {
             let key = file_key(file);
             return self
                 .project_dirs
                 .iter()
-                .find(|(dir, _)| {
-                    key.len() > dir.len()
-                        && key.starts_with(dir.as_str())
-                        && key.as_bytes()[dir.len()] == b'/'
-                })
+                .find(|(dir, _)| is_under(&key, dir))
                 .map(|&(_, i)| self.projects[i].defines.clone())
                 .unwrap_or_else(|| self.fallback.clone());
         }
@@ -352,6 +505,7 @@ pub fn parse_csproj(path: &Path) -> Result<Project, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::worker::WorkerProject;
     use std::fs;
 
     const OLD_STYLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -481,6 +635,120 @@ mod tests {
         assert!(inner.contains("INNER") && inner.contains("NET10_0") && !inner.contains("OUTER"));
         // どの csproj のフォルダにも入らないファイルはシンボルなし
         assert!(ws.defines_for(&d.path().join("tools/C.cs")).is_empty());
+    }
+
+    fn project(
+        name: &str,
+        csproj: &str,
+        target: Option<&str>,
+        order: u32,
+        symbols: &[&str],
+        documents: &[&str],
+    ) -> WorkerProject {
+        WorkerProject {
+            name: name.to_string(),
+            csproj: Some(csproj.to_string()),
+            target: target.map(str::to_string),
+            target_order: order,
+            symbols: symbols.iter().map(|s| s.to_string()).collect(),
+            documents: documents.iter().map(|s| s.to_string()).collect(),
+            assets: None,
+        }
+    }
+
+    #[test]
+    fn projects_replace_the_guess_and_bump_the_generation_only_when_the_mapping_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        fs::create_dir_all(root.join("Lib/Removed")).unwrap();
+        fs::write(
+            root.join("Lib/Lib.csproj"),
+            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup></Project>"#,
+        )
+        .unwrap();
+        fs::write(root.join("Lib/A.cs"), "").unwrap();
+        fs::write(root.join("Lib/Removed/R.cs"), "").unwrap();
+        let ws = Workspace::load(root, None);
+        assert!(ws.symbols_guessed);
+        let g0 = ws.generation;
+        // 最初のターゲットが net10.0 でも、targetOrder 0 の net8.0 を使う(並びは csproj に書いた順)
+        let projects = vec![
+            project(
+                "Lib(net10.0)",
+                "Lib/Lib.csproj",
+                Some("net10.0"),
+                1,
+                &["NET10_0", "FROM_PROPS"],
+                &["Lib/A.cs"],
+            ),
+            project(
+                "Lib(net8.0)",
+                "Lib/Lib.csproj",
+                Some("net8.0"),
+                0,
+                &["NET8_0", "FROM_PROPS"],
+                &["Lib/A.cs"],
+            ),
+        ];
+        let sources = vec![root.join("Lib/A.cs"), root.join("Lib/Removed/R.cs")];
+        let ws = ws.with_projects(root, &projects, &sources);
+        assert!(!ws.symbols_guessed);
+        assert_ne!(ws.generation, g0);
+        let a = ws.defines_for(&root.join("Lib/A.cs"));
+        assert!(a.contains("NET8_0") && a.contains("FROM_PROPS") && !a.contains("NET10_0"));
+        assert!(
+            ws.note_for("Lib/A.cs")
+                .unwrap()
+                .starts_with("[NOTE:FIRST_TARGET target=net8.0")
+        );
+        // 読み込んだときにあったのにプロジェクトにないファイルは、外されたもの(Compile Remove)
+        assert!(ws.defines_for(&root.join("Lib/Removed/R.cs")).is_empty());
+        assert!(
+            ws.note_for("Lib/Removed/R.cs")
+                .unwrap()
+                .starts_with("[NOTE:NOT_IN_PROJECT")
+        );
+        // あとで足されたファイルは、csproj のフォルダの規則で
+        assert!(ws.defines_for(&root.join("Lib/New.cs")).contains("NET8_0"));
+        assert!(
+            ws.note_for("Lib/New.cs")
+                .unwrap()
+                .starts_with("[NOTE:FIRST_TARGET")
+        );
+        // どの csproj のフォルダにも入らない
+        assert!(ws.defines_for(&root.join("Other/O.cs")).is_empty());
+        assert!(
+            ws.note_for("Other/O.cs")
+                .unwrap()
+                .starts_with("[NOTE:NOT_IN_PROJECT")
+        );
+        // 同じ対応なら世代は上げない(読み直しのたびに全ファイルを解析し直さない)
+        let g1 = ws.generation;
+        let again = ws.with_projects(root, &projects, &sources);
+        assert_eq!(again.generation, g1);
+        let mut changed = projects.clone();
+        changed[1].symbols.push("NEW_FLAG".to_string());
+        assert_ne!(again.with_projects(root, &changed, &sources).generation, g1);
+    }
+
+    #[test]
+    fn single_target_projects_have_no_first_target_note() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let ws = Workspace::load(root, None).with_projects(
+            root,
+            &[project(
+                "App",
+                "App/App.csproj",
+                None,
+                0,
+                &["NET10_0"],
+                &["App/P.cs"],
+            )],
+            &[root.join("App/P.cs")],
+        );
+        assert!(ws.defines_for(&root.join("App/P.cs")).contains("NET10_0"));
+        assert_eq!(ws.note_for("App/P.cs"), None);
     }
 
     #[test]

@@ -17,14 +17,14 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
   第1層だけで動かす `--no-semantic` を足します(.NET でもワーカーを起動しない)。
   **決定: 既定で実行する。** このツールは Serena より軽く速い IDE を目指すので、IDE(Visual Studio、Rider、VS Code の C# 拡張)と同じく、開いたら design-time build を動かします。
   止めたい人は `--no-semantic` を付けます。IDE は開く前に信頼の確認(VS Code の Workspace Trust など)を出しますが、MCP サーバーは対話できないので、
-  代わりに起動時の標準エラーの 1 行と、README・getting-started の注意で知らせます(C2)。
+  代わりに起動時の標準エラーの 1 行と、README・getting-started の注意で知らせます(C2b)。
 - **design-time build は `obj/` を書く。** `GlobalUsings.g.cs`、`AssemblyInfo.cs`、`*.AssemblyReference.cache` などです。restore はしませんが、`obj/` を書かないわけではありません。
   IDE のビルドと同時に走ると、同じファイルを書き合うことがあります。文書に書きます。
 - **design-time build が止まっても抜け出せる。** リポジトリの target が止まる(入力待ちの `Exec`、ネットワーク待ちなど)と、読み込みが終わりません。
   新しい読み込み(csproj が変わって届く `reload`)が来たら、前の読み込みを取り消します(IDE でプロジェクトを開き直すのと同じ)。時間切れは設けません。
   始まったビルドの途中では BuildHost が取り消しを受け付けないので、ワーカーは待つのをやめて先に進みます。止まった BuildHost とその子は、target が終わるまで残ります
   (ワーカーが終わったときに消えるかは、まだ確かめていません)。そのあいだ、取り消した側のビルドと新しいビルドが、同じ `obj/` を同時に書くことがあります。
-- **SDK の解決でネットワークに出ることがある。** `Sdk="Name/1.0"` のような NuGet の SDK は、design-time build のときに NuGet から取ってきます(IDE と同じ)。README に書きます(C2)。
+- **SDK の解決でネットワークに出ることがある。** `Sdk="Name/1.0"` のような NuGet の SDK は、design-time build のときに NuGet から取ってきます(IDE と同じ)。README に書きます(C2b)。
 
 ### 試作で確かめたこと(スクラッチパッド、Windows、.NET SDK 10.0.404、Roslyn 5.12.0)
 
@@ -60,7 +60,7 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
 | `[NOTE:UNITY_IMPLICIT_REF]` | 出す | 出さない |
 
 除外の名前は、`tools.rs` の `collect_files`、`watch.rs` の `classify`、`workspace.rs` の csproj の探索、`paths.rs` の `ALWAYS_DENIED` の 4 か所で、種類ごとの一覧を使うようにします。
-`watch.rs` は、ワーカーがあるときだけ動くので、.NET でワーカーを有効にする C2 で変えます。.NET の csproj の探索は `dotnet.rs` にあります。
+`watch.rs` は、ワーカーがあるときだけ動くので、.NET でワーカーを有効にする C2b で変えます。.NET の csproj の探索は `dotnet.rs` にあります。
 .NET のルートの中にある Unity のプロジェクト(`Assets/` と `ProjectSettings/ProjectVersion.txt` があるフォルダ)の下では、検索にも Unity の除外(`Library/`、`Temp/` など)を当てます(C1)。
 ツールの説明(`server.rs`、AI が読む)は Unity 向けの書き方のままです。D で .NET の違いも書きます。
 
@@ -104,7 +104,8 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   .NET では、Rust が `findReferences` に行と列のほかに、ファイル先頭からのバイト位置も入れ、ワーカーはバイト位置を使います。
   ワーカーは生のバイトの先頭からそこまでを、上と同じ読み方(BOM は飛ばす)で文字に直し、位置を決めます。
   Unity では今のまま(行と列)です。
-  **結果の列も同じ理由でずれます**(ワーカーの列は自分が読んだ本文の UTF-16 の数で、Rust はバイトで数える)。C2 までに、ワーカーが結果にもバイト位置を入れるか、Rust が直すかを決めます。
+  **結果の列も同じ理由でずれます**(ワーカーの列は自分が読んだ本文の UTF-16 の数で、Rust はバイトで数える)。
+  **決定(C2a)**: 直しません。Rust は結果の列を表示せず、並べ替え(同じ行の中の順)にだけ使うので、ずれても出力は変わりません。行はそろっています。
 
 ### 複数のターゲット
 
@@ -129,7 +130,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 - `obj/` の下の生成ファイル(`GlobalUsings.g.cs`、`*.g.cs`)の中の参照は、結果から外し、外した件数を `[NOTE:GENERATED_EXCLUDED count=N]` で知らせます(構文の層と同じく、生成物は検索しない)。
   `obj/` の下かは、ルートからのパスのどこかに `obj` という名前のフォルダがあるかで決めます(構文の層の除外と同じ規則)。
 - 件数は、ワーカーが `findReferences` の結果の `outsideRoot` と `generatedExcluded` に入れます(B2)。同じ位置は 1 つに数えます(ターゲットが複数でも 1 回)。
-  `outsideRoot` は Unity でも数えますが、見出し行を付けるのは .NET だけです(C2)。`generatedExcluded` は .NET だけで、Unity では外さず 0 のままです。
+  `outsideRoot` は Unity でも数えますが、見出し行を付けるのは .NET だけです(C2a)。`generatedExcluded` は .NET だけで、Unity では外さず 0 のままです。
 - ソースジェネレーターの出力の中の参照、XAML や Razor からの参照は返りません。ソースジェネレーターの出力はプロジェクトのドキュメントではないので、ルートの外の件数にも数えません。
   プロジェクトにソースジェネレーターの出力、`.xaml`、`.razor`、`.cshtml` があるときは、
   `find_references` の結果に `[NOTE:NOT_SEARCHED kinds=...]` を付けて知らせます(`docs/tools.md` に足す)。
@@ -190,8 +191,10 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   例: `{"root":"/path/to/repo","kind":"dotnet","entries":["App.slnx"]}`
 - `findReferences` には、.NET では `byteOffset`(ファイル先頭からのバイト位置)も入れます。あればワーカーは行と列ではなくこちらを使います(上の「位置」)。
   文字の途中を指すと `InvalidParams` です。ディスクの中身が、ワーカーが読んだ本文と違う(保存した直後で、`filesChanged` がまだ届いていない)ときは、
-  別のシンボルを答えないよう `RequestFailed` で断ります。Rust は変更が届いてから聞き直します(C2)。
-  逆の順番(Rust がバイト位置を出したあとに保存され、その変更が先にワーカーに届いた)は見分けられません。Rust が使った中身のハッシュを送って照らし合わせるのは、C2 で決めます。
+  別のシンボルを答えないよう `RequestFailed` で断ります。
+  **決定(C2a)**: Rust は、断りの理由が「読んだあとにディスクが変わった」なら、そのファイルの `filesChanged` を送ってから 1 回だけ聞き直します(ワーカーは届いた変更を当ててから答えるので、待たずに聞き直せる)。
+  逆の順番(Rust がバイト位置を出したあとに保存され、その変更が先にワーカーに届いた)は見分けられません。中身のハッシュを送って照らし合わせるのは入れません(C2a で決定)。
+  Rust はバイト位置を出す直前にファイルを読むので、この隙間はファイルを読んでから要求を送るまでの短い間だけで、そこで保存されると古い位置のシンボルを答えることがあります(既知の漏れとして文書に書く)。
 - ワーカーは `initialize` の結果に、対応する種類の一覧 `kinds`(`["unity","dotnet"]`)を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
 - .NET では、読み込みが終わるたびに、新しい通知 `projects` を `status` より先に送ります。Unity では送りません。
   例: `{"method":"projects","params":{"projects":[{"name":"Lib(net8.0)","csproj":"Lib/Lib.csproj","target":"net8.0","targetOrder":0,"symbols":["DEBUG","NET8_0",...],"documents":["Lib/Base.cs",...],"assets":"Lib/obj/project.assets.json"}]}}`
@@ -207,7 +210,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   ファイルとプロジェクトの対応は、csproj のフォルダの下の .cs をそのプロジェクトのものとします。`Directory.Build.props` や条件は見ないので、外れることがあります。
   その間は、`#if` を評価したファイルを含む応答のたびに、見出し行 `[WARN:SYMBOLS_GUESSED]` を付けます(`docs/tools.md` に足す)。
   付けるのは、`#if` のあるファイルの宣言を返す `get_outline`、`get_symbol_body`、`search_symbols` です。`search_pattern` は本文をそのまま照合するので付けません(C1)。
-  どの csproj のフォルダにも入らないファイルは、推測の段階でもシンボルなしで評価します(`SYMBOLS_GUESSED` の `note` に書く)。`[NOTE:NOT_IN_PROJECT]` は C2 で足します。
+  どの csproj のフォルダにも入らないファイルは、推測の段階でもシンボルなしで評価します(`SYMBOLS_GUESSED` の `note` に書く)。`[NOTE:NOT_IN_PROJECT]` は C2a で足しました。
   SDK 形式でない csproj(`TargetFrameworkVersion`)からは、ターゲットのシンボルを作りません(暗黙のシンボルは Microsoft.NET.Sdk のターゲットが作るもので、古い形式では立たない)。
   ソリューションの名前順は、拡張子を除いた名前を大文字小文字を区別せずに比べます。
   ターゲットのシンボル(`NET8_0`、`NET5_0_OR_GREATER` など)は SDK の規則で作ります。OS 付きのターゲット(`net8.0-windows`)は OS の名前(`WINDOWS`)だけを立て、版のシンボルは作りません。
@@ -217,6 +220,9 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   どの csproj のフォルダにも入らないとき、またはワーカーが外したと分かっているとき(`Compile Remove`)だけ、シンボルなしで評価し、`[NOTE:NOT_IN_PROJECT]` を付けます。
 - **世代の取り方**: 解析に使うシンボルと、キャッシュに記録する世代は、同じ `Arc<Workspace>` から取ります(差し替えの途中で、古いシンボルに新しい世代が付かないように)。
   世代は、シンボルとファイルの対応が変わったときだけ上げます(読み直しのたびに全ファイルを解析し直さないように)。
+- **当てる時(C2a で決定)**: ワーカーとの接続が、届いた `projects` を読み取りのタスクの中で置き(続く `status` より先)、Rust は Workspace を読むたびに新しいものがあれば当てます。
+  裏のタスクを使わないので、`ready` を見たあとの応答には必ず反映されます。当てるときに一度ルートの .cs を歩き、そのとき csproj のフォルダの下にあるのにどのプロジェクトにもないファイルを、外されたもの(`Compile Remove`)として覚えます。
+  差し替えたあとに `warm_up` を回し直すのはやめました(次の `search_symbols` が並列に解析し直すので、待ち時間は同じ)。
 - **読み込みに失敗したとき**(SDK がない、`--no-semantic`): 推測のまま動き、`[WARN:SYMBOLS_GUESSED]` を付け続けます。
 
 ## 監視(Rust、.NET)
@@ -294,11 +300,12 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | B3a | ワーカー: ファイルの追加と削除、`[NOTE:NOT_SEARCHED]` のための調べ(ソースジェネレーターの出力、`.xaml`、`.razor`、`.cshtml`)。Unity の実規模での比較 |
 | B3b | ワーカー: 検索を止めない読み直し(`reloading`)、`projects` 通知 |
 | C1 | Rust: 種類の判定、入口、除外の名前、検索するフォルダと並び順、書き込める場所、`--no-semantic`、`#if` のシンボルの推測と `[WARN:SYMBOLS_GUESSED]`。**この PR では .NET のときワーカーを起動しない**(第1層だけで正しく動く状態にする) |
-| C2 | Rust: `initialize` の `kind`、監視、取りこぼしの安全網、`projects` の受け取り、世代、見出し行(`RELOADING` など)、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E |
+| C2a | Rust: `initialize` の `kind` と入口、`kinds` の確かめ、`projects` の受け取り、世代、見出し行(`RELOADING`、`NOT_SEARCHED`、`OUTSIDE_ROOT`、`GENERATED_EXCLUDED`、`FIRST_TARGET`、`NOT_IN_PROJECT`、`find_references` の `PREPROCESSOR`)、バイト位置と聞き直し。ワーカーはまだ起動しない(偽のワーカーで確かめる) |
+| C2b | Rust: 監視、取りこぼしの安全網、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E。.NET の実規模の計測 |
 | D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
 
 B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。
-消えてから戻ったファイル(`git stash` と `stash pop`、ブランチの切り替えなど)だけは、元のプロジェクトに戻します。そのため **C2(.NET のワーカーを有効にする)は B3a と B3b のあとにマージします**。
+消えてから戻ったファイル(`git stash` と `stash pop`、ブランチの切り替えなど)だけは、元のプロジェクトに戻します。そのため **C2b(.NET のワーカーを有効にする)は B3a と B3b のあとにマージします**。
 
 ## 決めていないこと
 

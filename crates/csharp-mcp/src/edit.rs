@@ -127,7 +127,7 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     let text = std::str::from_utf8(src).expect("checked as UTF-8 above");
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let f = &parsed.symbols;
-    let defines = ctx.workspace.defines_for(&real);
+    let defines = ctx.workspace().defines_for(&real);
     let code_lf = code.map(normalize_code).unwrap_or_default();
 
     let change = if action == EditAction::AddUsings {

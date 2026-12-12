@@ -129,7 +129,7 @@ impl Server {
     /// `entries_every_time` なら、.NET の入口の決め方の見出し行を毎回付ける(`find_references` 用)。
     fn with_notes(&self, body: String, entries_every_time: bool) -> String {
         let first = !self.startup_reported.swap(true, Ordering::Relaxed);
-        let ws = &self.ctx.workspace;
+        let ws = self.ctx.workspace();
         let mut head = String::new();
         if first || entries_every_time {
             for h in &ws.entry_headers {

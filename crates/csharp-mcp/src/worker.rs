@@ -20,6 +20,50 @@ pub const WORKER_FILE_NAME: &str = if cfg!(windows) {
     "csharp-mcp-worker"
 };
 
+/// `projects` 通知の 1 件(.NET。Roslyn のプロジェクト 1 つ)。パスはルートからの相対(区切りは /)か絶対パス。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerProject {
+    pub name: String,
+    #[serde(default)]
+    pub csproj: Option<String>,
+    /// ターゲットが 1 つの csproj では None。
+    #[serde(default)]
+    pub target: Option<String>,
+    /// 同じ csproj の中での順番(csproj の `TargetFrameworks` に書かれた順)。
+    #[serde(default)]
+    pub target_order: u32,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    #[serde(default)]
+    pub documents: Vec<String>,
+    #[serde(default)]
+    pub assets: Option<String>,
+}
+
+/// `initialize` の params。.NET なら `entries`(ルートからの相対パス)を渡す。
+pub fn initialize_params(root: &Path, entries: Option<&[String]>) -> Value {
+    let mut p = serde_json::json!({ "root": root.to_string_lossy(), "clientVersion": env!("CARGO_PKG_VERSION") });
+    if let Some(entries) = entries {
+        p["kind"] = "dotnet".into();
+        p["entries"] = entries.into();
+    }
+    p
+}
+
+/// `initialize` の結果が、使う種類に対応しているか。
+pub fn check_kinds(result: &Value, dotnet: bool) -> Result<(), String> {
+    let supports = result["kinds"]
+        .as_array()
+        .is_some_and(|k| k.iter().any(|k| k == "dotnet"));
+    if dotnet && !supports {
+        return Err(
+            "the C# worker does not support .NET projects (kinds has no \"dotnet\"); use the worker built with this server".to_string(),
+        );
+    }
+    Ok(())
+}
+
 /// ワーカーが通知する読み込み結果。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LoadStatus {
@@ -78,6 +122,8 @@ struct Inner {
     state: watch::Sender<WorkerState>,
     /// 子プロセスを強制終了させる（`spawn` で起動したときだけ）。
     kill: Mutex<Option<oneshot::Sender<()>>>,
+    /// 最後に届いた `projects`(.NET)と通し番号。読み取りのタスクの中で置くので、続く status より先に見える。
+    projects: Mutex<Option<(u64, Arc<Vec<WorkerProject>>)>>,
 }
 
 impl Inner {
@@ -131,6 +177,17 @@ impl Inner {
                     self.state.send_replace(state);
                 } else {
                     log_bad_line("has an unknown state", line);
+                }
+            } else if method == "projects" {
+                match serde_json::from_value::<Vec<WorkerProject>>(
+                    msg["params"]["projects"].clone(),
+                ) {
+                    Ok(p) => {
+                        let mut slot = self.projects.lock().unwrap_or_else(|e| e.into_inner());
+                        let seq = slot.as_ref().map_or(0, |(s, _)| s + 1);
+                        *slot = Some((seq, Arc::new(p)));
+                    }
+                    Err(e) => log_bad_line(&format!("has unreadable projects ({e})"), line),
                 }
             }
             return; // ほかの通知や、ワーカーからの要求は今は使わない
@@ -243,6 +300,7 @@ impl WorkerClient {
             next_id: AtomicU64::new(1),
             state,
             kill: Mutex::new(kill),
+            projects: Mutex::new(None),
         });
         // 書き込み側は Weak で持つ（Inner が送信側を持つので、強参照だと終わらない）。
         let writer_inner = Arc::downgrade(&inner);
@@ -390,6 +448,15 @@ impl WorkerClient {
     }
 
     /// 状態の変化を待つための受信側。
+    /// 最後に届いた `projects` と、その通し番号(届くたびに増える)。
+    pub fn projects(&self) -> Option<(u64, Arc<Vec<WorkerProject>>)> {
+        self.inner
+            .projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     pub fn subscribe(&self) -> watch::Receiver<WorkerState> {
         self.inner.state.subscribe()
     }
@@ -436,6 +503,65 @@ mod tests {
     }
 
     const T: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn projects_are_kept_before_the_status_that_follows_them() {
+        let (client, _r, mut w) = pair();
+        assert!(client.projects().is_none());
+        let mut states = client.subscribe();
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[
+                {"name":"Lib(net8.0)","csproj":"Lib/Lib.csproj","target":"net8.0","targetOrder":0,
+                 "symbols":["NET8_0"],"documents":["Lib/A.cs"],"assets":"Lib/obj/project.assets.json"},
+                {"name":"App","symbols":[],"documents":[]}]}}),
+        )
+        .await;
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":2}}),
+        )
+        .await;
+        // status を見たときには、その前の projects が届いている
+        tokio::time::timeout(T, states.wait_for(|s| matches!(s, WorkerState::Ready(_))))
+            .await
+            .unwrap()
+            .unwrap();
+        let (seq, projects) = client.projects().unwrap();
+        assert_eq!(projects.len(), 2);
+        assert_eq!(projects[0].target.as_deref(), Some("net8.0"));
+        assert_eq!(projects[0].documents, ["Lib/A.cs"]);
+        assert_eq!(projects[1].csproj, None);
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[]}}),
+        )
+        .await;
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"loading"}}),
+        )
+        .await;
+        tokio::time::timeout(T, states.wait_for(|s| *s == WorkerState::Loading))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(client.projects().unwrap().0 > seq);
+    }
+
+    #[test]
+    fn initialize_params_carry_the_kind_and_entries_and_the_reply_must_support_it() {
+        let root = Path::new("/repo");
+        let unity = initialize_params(root, None);
+        assert!(unity.get("kind").is_none());
+        let dotnet = initialize_params(root, Some(&["App.slnx".to_string()]));
+        assert_eq!(dotnet["kind"], "dotnet");
+        assert_eq!(dotnet["entries"], json!(["App.slnx"]));
+        assert!(check_kinds(&json!({"kinds":["unity","dotnet"]}), true).is_ok());
+        assert!(check_kinds(&json!({}), false).is_ok()); // 古いワーカーでも Unity は動く
+        let err = check_kinds(&json!({}), true).unwrap_err();
+        assert!(err.contains("dotnet"), "{err}");
+    }
 
     #[tokio::test]
     async fn request_is_written_as_one_json_line() {
