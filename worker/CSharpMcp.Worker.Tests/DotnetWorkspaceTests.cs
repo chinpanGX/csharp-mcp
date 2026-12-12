@@ -320,7 +320,7 @@ public class DotnetWorkspaceFailureTests
     }
 
     [Fact]
-    public void DeletedFileLeavesAndNewFileIsNotAddedYet()
+    public void DeletedFileLeavesAndNewFileOfAProjectThatRemovesItemsWaitsForAReload()
     {
         using var p = DotnetProbe.Create();
         var host = new WorkspaceHost();
@@ -332,7 +332,7 @@ public class DotnetWorkspaceFailureTests
 
         var files = host.Solution!.Projects.SelectMany(x => x.Documents).Select(d => d.Name).ToList();
         Assert.DoesNotContain("Tool.cs", files);
-        // csproj の既定の取り込みを見て入れるのは次の段階(B3)。それまでは入れない
+        // Tools は Compile Remove があるので、入るかは読み直し(MSBuild)に任せる
         Assert.DoesNotContain("Added.cs", files);
     }
 }

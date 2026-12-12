@@ -32,6 +32,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
 
     public async Task RunAsync()
     {
+        _host.ReloadRequested += OnReloadRequested;
         try
         {
             while (await input.ReadLineAsync() is { } line)
@@ -73,6 +74,16 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         {
             await _stopping.CancelAsync();
             Volatile.Read(ref _loading)?.Cancel();
+        }
+    }
+
+    /// <summary>.NET で、足されたファイルがプロジェクトに入るかを MSBuild に聞き直す。</summary>
+    void OnReloadRequested(string reason)
+    {
+        Console.Error.WriteLine($"csharp-mcp-worker: reloading because {reason}");
+        if (Volatile.Read(ref _load) is { } load)
+        {
+            EnqueueLoad(load);
         }
     }
 

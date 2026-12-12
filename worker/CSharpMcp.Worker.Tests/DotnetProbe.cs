@@ -17,9 +17,13 @@ sealed class DotnetProbe : IDisposable
 
     public string Root { get; }
 
-    DotnetProbe(bool restore)
+    /// <summary>消す一時フォルダ(<see cref="Root"/> か、その上)。</summary>
+    readonly string _top;
+
+    DotnetProbe(bool restore, string? under)
     {
-        Root = Directory.CreateTempSubdirectory("csharp-mcp-dotnet-").FullName;
+        _top = Directory.CreateTempSubdirectory("csharp-mcp-dotnet-").FullName;
+        Root = under is null ? _top : Directory.CreateDirectory(Path.Combine(_top, under)).FullName;
         Copy(s_fixture.Value, Root);
         // 既定の取り込みは bin/ と obj/ を外す。ここに置いた .cs が検索に出ないことを確かめる
         Write("Lib/bin/BinDummy.cs", "namespace Lib; public class BinDummy {}");
@@ -30,7 +34,11 @@ sealed class DotnetProbe : IDisposable
         }
     }
 
-    public static DotnetProbe Create(bool restore = true) => new(restore);
+    /// <param name="under">一時フォルダの下のこのフォルダに複製する(<c>.worktrees/feat</c> など、ルートのパスの途中に特別な名前がある場面)。</param>
+    public static DotnetProbe Create(bool restore = true, string? under = null) => new(restore, under);
+
+    /// <summary>複製した先で <c>dotnet restore</c> する(テストで足したプロジェクトなど)。</summary>
+    public void Restore(string relativePath) => Dotnet("restore", relativePath);
 
     public string Full(string relativePath) => Path.Combine(Root, relativePath);
 
@@ -138,7 +146,7 @@ sealed class DotnetProbe : IDisposable
                 File.WriteAllText(Full("Hang/go"), "");
                 Thread.Sleep(TimeSpan.FromSeconds(2)); // 止まっている design-time build が終わるのを待つ
             }
-            Directory.Delete(Root, recursive: true);
+            Directory.Delete(_top, recursive: true);
         }
         catch (IOException)
         {

@@ -272,6 +272,38 @@ public class ProtocolTests
     }
 
     [Fact]
+    public async Task FileAddedToAProjectThatRemovesItemsMakesTheWorkerReload()
+    {
+        using var p = DotnetProbe.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["root"] = p.Root,
+                ["kind"] = "dotnet",
+                ["entries"] = new JsonArray(DotnetProbe.Slnx),
+            },
+        }.ToJsonString());
+        Assert.Equal("ready", State(await output.ReadUntilAsync(m => State(m) is "ready" or "degraded" or "failed")));
+        p.Write("Tools/Added.cs", "namespace Tools;\npublic static class Added { public static int Use() => Tool.Twice(1); }\n");
+
+        // Tools は Compile Remove があるので、ワーカーが自分で読み直す
+        input.Send("""{"jsonrpc":"2.0","method":"filesChanged","params":{"paths":["Tools/Added.cs"]}}""");
+        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        Assert.Equal("ready", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        input.Send("""{"jsonrpc":"2.0","id":2,"method":"findReferences","params":{"path":"Tools/Tool.cs","line":5,"column":23}}""");
+        var found = await output.ReadUntilAsync(m => IsResponse(m, 2));
+
+        Assert.Contains(found["result"]!["references"]!.AsArray(), r => (string?)r!["path"] == "Tools/Added.cs");
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task ReloadCancelsALoadThatHangs()
     {
         using var p = DotnetProbe.Create(restore: false);
