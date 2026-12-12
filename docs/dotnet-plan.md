@@ -20,6 +20,10 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
   代わりに起動時の標準エラーの 1 行と、README・getting-started の注意で知らせます(C2)。
 - **design-time build は `obj/` を書く。** `GlobalUsings.g.cs`、`AssemblyInfo.cs`、`*.AssemblyReference.cache` などです。restore はしませんが、`obj/` を書かないわけではありません。
   IDE のビルドと同時に走ると、同じファイルを書き合うことがあります。文書に書きます。
+- **design-time build が止まっても抜け出せる。** リポジトリの target が止まる(入力待ちの `Exec`、ネットワーク待ちなど)と、読み込みが終わりません。
+  新しい読み込み(csproj が変わって届く `reload`)が来たら、前の読み込みを取り消します(IDE でプロジェクトを開き直すのと同じ)。時間切れは設けません。
+  始まったビルドの途中では BuildHost が取り消しを受け付けないので、ワーカーは待つのをやめて先に進み、止まった BuildHost とその子は、target が終わるかワーカーが終わるまで残ります。
+- **SDK の解決でネットワークに出ることがある。** `Sdk="Name/1.0"` のような NuGet の SDK は、design-time build のときに NuGet から取ってきます(IDE と同じ)。README に書きます(C2)。
 
 ### 試作で確かめたこと(スクラッチパッド、Windows、.NET SDK 10.0.404、Roslyn 5.12.0)
 
@@ -149,6 +153,8 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   `entries` はソリューション 1 つ、または csproj のいくつか(上の「入口」の 3)です。ソリューションをほかと一緒に渡すと `InvalidParams` です。
   例: `{"root":"/path/to/repo","kind":"dotnet","entries":["App.slnx"]}`
 - `findReferences` には、.NET では `byteOffset`(ファイル先頭からのバイト位置)も入れます。あればワーカーは行と列ではなくこちらを使います(上の「位置」)。
+  文字の途中を指すと `InvalidParams` です。ディスクの中身が、ワーカーが読んだ本文と違う(保存した直後で、`filesChanged` がまだ届いていない)ときは、
+  別のシンボルを答えないよう `RequestFailed` で断ります。Rust は変更が届いてから聞き直します(C2)。
 - ワーカーは `initialize` の結果に、対応する種類の一覧 `kinds`(`["unity","dotnet"]`)を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
 - .NET では、読み込みが終わるたびに、新しい通知 `projects` を送ります。中身は、プロジェクトごとの名前、ターゲットの順番、csproj のパス、シンボル、文書のパス、`project.assets.json` のパスです。
   大きなソリューションでは数 MB になりえます。読み直しのたびに全体を送り直します(差分にはしない)。Unity では送りません。
@@ -245,7 +251,8 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | C2 | Rust: `initialize` の `kind`、監視、取りこぼしの安全網、`projects` の受け取り、世代、見出し行(`RELOADING` など)、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E |
 | D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
 
-B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。そのため **C2(.NET のワーカーを有効にする)は B3 のあとにマージします**。
+B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。
+消えてから戻ったファイル(`git stash` と `stash pop`、ブランチの切り替えなど)だけは、元のプロジェクトに戻します。そのため **C2(.NET のワーカーを有効にする)は B3 のあとにマージします**。
 
 ## 決めていないこと
 

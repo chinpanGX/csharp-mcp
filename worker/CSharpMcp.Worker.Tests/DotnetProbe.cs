@@ -34,6 +34,36 @@ sealed class DotnetProbe : IDisposable
 
     public string Full(string relativePath) => Path.Combine(Root, relativePath);
 
+    public const string HangPath = "Hang/Hang.csproj";
+
+    /// <summary>
+    /// design-time build で止まる(<c>go</c> ができるまで、最大 5 分待つ)プロジェクトを <see cref="HangPath"/> に書く。リポジトリの target がハングした場面の代わり。
+    /// 止まる前に同じフォルダに <c>hung</c> を作る。<c>go</c> は <see cref="Dispose"/> でも作る(テストのあとに止まったプロセスを残さない)。restore では止まらない。
+    /// </summary>
+    public void WriteHangingProject() =>
+        Write(HangPath, """
+            <Project Sdk="Microsoft.NET.Sdk" InitialTargets="HangInDesignTimeBuild">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <Target Name="HangInDesignTimeBuild" Condition="'$(DesignTimeBuild)' == 'true' And !Exists('$(MSBuildThisFileDirectory)go')">
+                <Touch Files="$(MSBuildThisFileDirectory)hung" AlwaysCreate="true" />
+                <Exec Command="powershell -NoProfile -Command &quot;while (-not (Test-Path go) -and $i++ -lt 300) { Start-Sleep 1 }&quot;" Condition="'$(OS)' == 'Windows_NT'" />
+                <Exec Command="i=0; while [ ! -f go ] &amp;&amp; [ $i -lt 300 ]; do sleep 1; i=`expr $i + 1`; done" Condition="'$(OS)' != 'Windows_NT'" />
+              </Target>
+            </Project>
+            """);
+
+    /// <summary><see cref="WriteHangingProject"/> の design-time build が止まるまで待つ。</summary>
+    public async Task WaitUntilHungAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (!File.Exists(Full("Hang/hung")))
+        {
+            await Task.Delay(100, cts.Token);
+        }
+    }
+
     public void Write(string relativePath, string content)
     {
         var path = Full(relativePath);
@@ -103,6 +133,11 @@ sealed class DotnetProbe : IDisposable
     {
         try
         {
+            if (Directory.Exists(Full("Hang")))
+            {
+                File.WriteAllText(Full("Hang/go"), "");
+                Thread.Sleep(TimeSpan.FromSeconds(2)); // 止まっている design-time build が終わるのを待つ
+            }
             Directory.Delete(Root, recursive: true);
         }
         catch (IOException)

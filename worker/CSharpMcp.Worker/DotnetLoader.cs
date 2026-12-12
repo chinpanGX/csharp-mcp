@@ -19,39 +19,22 @@ internal static class DotnetLoader
     /// <summary>
     /// 入口(ソリューション 1 つ、または csproj のいくつか。ルートからの相対でもよい)を開く。
     /// 開けなければ Solution は null で、状態は failed になる。
+    /// 取り消すと <see cref="OperationCanceledException"/> を投げる(リポジトリの target が止まったときに抜け出すため)。
     /// </summary>
-    public static (Solution? Solution, LoadStatus Status) Load(string root, IReadOnlyList<string> entries)
+    public static (Solution? Solution, LoadStatus Status) Load(string root, IReadOnlyList<string> entries, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var paths = entries.Select(e => WorkspaceHost.FullPath(root, e)).ToList();
         var warnings = new List<string>();
-        // BuildHost(別プロセス)は読み込みが終わると自分で終わる。破棄したあとも Solution は使える
-        using var workspace = MSBuildWorkspace.Create();
-        workspace.RegisterWorkspaceFailedHandler(e =>
-        {
-            lock (warnings)
-            {
-                warnings.Add(FirstLines(e.Diagnostic.Message));
-            }
-        });
         Solution solution;
         try
         {
-            if (paths is [var only] && IsSolution(only))
-            {
-                solution = workspace.OpenSolutionAsync(only).GetAwaiter().GetResult();
-            }
-            else
-            {
-                foreach (var path in paths)
-                {
-                    // 先に開いた csproj の参照として入ったものを、もう一度開くと例外になる
-                    if (!workspace.CurrentSolution.Projects.Any(p => SamePath(p.FilePath, path)))
-                    {
-                        workspace.OpenProjectAsync(path).GetAwaiter().GetResult();
-                    }
-                }
-                solution = workspace.CurrentSolution;
-            }
+            // 始まった design-time build の途中では、BuildHost は取り消しを受け付けない(target が止まると、取り消しても戻らなかった)。
+            // 待つのをやめて抜け出す。shortcut: 止まった BuildHost とその子は、target が終わるかワーカーが終わるまで残る。
+            // 残すのが問題になったら、BuildHost のプロセスを探して止める
+            var open = Task.Run(() => Open(paths, warnings, ct), CancellationToken.None);
+            _ = open.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            solution = open.WaitAsync(ct).GetAwaiter().GetResult();
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -65,39 +48,75 @@ internal static class DotnetLoader
         var status = new LoadStatus(
             warnings.Count == 0 ? "ready" : "degraded",
             solution.ProjectIds.Count,
-            solution.Projects.Sum(p => p.DocumentIds.Count),
+            CountFiles(solution),
             0,
             WorkspaceHost.Limit(warnings),
             message);
         return (solution, status);
     }
 
+    static async Task<Solution> Open(List<string> paths, List<string> warnings, CancellationToken ct)
+    {
+        // BuildHost(別プロセス)は読み込みが終わると自分で終わる。破棄したあとも Solution は使える
+        using var workspace = MSBuildWorkspace.Create();
+        workspace.RegisterWorkspaceFailedHandler(e =>
+        {
+            lock (warnings)
+            {
+                warnings.Add(FirstLines(e.Diagnostic.Message));
+            }
+        });
+        if (paths is [var only] && IsSolution(only))
+        {
+            return await workspace.OpenSolutionAsync(only, cancellationToken: ct);
+        }
+        foreach (var path in paths)
+        {
+            // 先に開いた csproj の参照として入ったものを、もう一度開くと例外になる
+            if (!workspace.CurrentSolution.Projects.Any(p => SamePath(p.FilePath, path)))
+            {
+                await workspace.OpenProjectAsync(path, cancellationToken: ct);
+            }
+        }
+        return workspace.CurrentSolution;
+    }
+
     /// <summary>
     /// restore していないプロジェクトを警告に足す。restore していなくても MSBuildWorkspace は知らせないので、自分で調べる。
     /// <c>project.assets.json</c> がない、または参照 DLL が 1 つもないものを、restore していないとみなす。
     /// </summary>
+    /// ターゲットが複数のプロジェクトは、ターゲットごとに Project が分かれるので、csproj ごとにまとめて 1 回だけ知らせる。
     static bool NotRestored(Solution solution, List<string> warnings)
     {
         var found = false;
-        foreach (var project in solution.Projects.OrderBy(p => p.Name, StringComparer.Ordinal))
+        var byCsproj = solution.Projects
+            .Where(p => p.FilePath is not null)
+            .GroupBy(p => p.FilePath!, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.Ordinal);
+        foreach (var targets in byCsproj)
         {
-            if (project.FilePath is not { } csproj || !UsesPackageRestore(csproj))
+            if (!UsesPackageRestore(targets.Key))
             {
                 continue; // packages.config のプロジェクトには、もともと project.assets.json がない
             }
-            var assets = HasAssetsFile(project.CompilationOutputInfo.AssemblyPath);
-            if (assets is null)
+            var name = Path.GetFileNameWithoutExtension(targets.Key);
+            var assets = targets.Select(p => HasAssetsFile(p.CompilationOutputInfo.AssemblyPath)).ToList();
+            if (targets.Any(p => p.MetadataReferences.Count == 0) || assets.Contains(false))
             {
-                warnings.Add($"cannot tell whether {project.Name} is restored (no intermediate output path)");
-            }
-            else if (assets is false || project.MetadataReferences.Count == 0)
-            {
-                warnings.Add($"{project.Name} is not restored (no project.assets.json or no references); run `dotnet restore`");
+                warnings.Add($"{name} is not restored (no project.assets.json or no references); run `dotnet restore`");
                 found = true;
+            }
+            else if (assets.Contains(null))
+            {
+                warnings.Add($"cannot tell whether {name} is restored (no intermediate output path)");
             }
         }
         return found;
     }
+
+    /// <summary>ファイルの数。ターゲットが複数のプロジェクトでは、同じファイルがターゲットの数だけドキュメントになるので、1 つに数える。</summary>
+    internal static int CountFiles(Solution solution) =>
+        solution.Projects.SelectMany(p => p.Documents).Select(d => d.FilePath ?? d.Id.Id.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
     /// <summary>
     /// <c>obj/Debug/net8.0/Lib.dll</c> から上にたどって <c>project.assets.json</c> を探す。
