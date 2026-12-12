@@ -101,19 +101,21 @@ public sealed class WorkspaceHost
     {
         try
         {
-            foreach (var p in projects)
+            var sources = projects.Select(p => ExistingSources(p).ToList()).ToList();
+            var texts = ReadInParallel(sources.SelectMany(s => s), ReadText, StringComparer.Ordinal);
+            foreach (var (p, paths) in projects.Zip(sources))
             {
                 var project = solution.Projects.Single(x => x.FilePath == p.Path);
                 // 大文字小文字だけの改名を見逃さないように、ここでは区別する
                 var current = project.Documents.ToDictionary(d => d.FilePath!, StringComparer.Ordinal);
-                foreach (var path in ExistingSources(p))
+                foreach (var path in paths)
                 {
                     if (!current.Remove(path, out var document))
                     {
-                        solution = solution.AddDocument(CreateDocument(project.Id, path));
+                        solution = solution.AddDocument(CreateDocument(project.Id, path, texts[path].Value));
                         continue;
                     }
-                    var text = ReadText(path);
+                    var text = texts[path].Value;
                     if (!text.ContentEquals(document.GetTextAsync().GetAwaiter().GetResult()))
                     {
                         solution = solution.WithDocumentText(document.Id, text);
@@ -201,45 +203,41 @@ public sealed class WorkspaceHost
     static State Build(string root, List<UnityCsproj> projects, List<string> warnings, string? shape)
     {
         var ids = projects.ToDictionary(p => p.Path, p => ProjectId.CreateNewId(p.Name), StringComparer.OrdinalIgnoreCase);
-        var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        var sources = projects.Select(p => ExistingSources(p).ToList()).ToList();
+        var texts = ReadInParallel(sources.SelectMany(s => s), ReadText, StringComparer.Ordinal);
+        var dlls = ReadInParallel(projects.SelectMany(p => p.HintPaths).Where(File.Exists), OpenDll, StringComparer.OrdinalIgnoreCase);
         var analyzers = new Dictionary<string, AnalyzerFileReference>(StringComparer.OrdinalIgnoreCase);
         var missingReferences = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var infos = new List<ProjectInfo>();
-        foreach (var p in projects)
+        foreach (var (p, paths) in projects.Zip(sources))
         {
             var id = ids[p.Path];
-            var documents = ExistingSources(p)
-                .Select(src => CreateDocument(id, src))
+            var documents = paths
+                .Select(src => CreateDocument(id, src, texts[src].Value))
                 .ToList();
 
             var metadata = new List<MetadataReference>();
             foreach (var hint in p.HintPaths)
             {
-                if (!references.TryGetValue(hint, out var r))
+                if (!dlls.TryGetValue(hint, out var dll))
                 {
-                    if (!File.Exists(hint))
-                    {
-                        missingReferences.Add(hint);
-                        continue;
-                    }
-                    try
-                    {
-                        // 壊れた DLL やネイティブ DLL（.NET のアセンブリでないもの）をここで弾く
-                        System.Reflection.AssemblyName.GetAssemblyName(hint);
-                        r = MetadataReference.CreateFromFile(hint);
-                    }
-                    catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException)
-                    {
-                        if (e is not BadImageFormatException)
-                        {
-                            shape = null; // 一時的に開けないだけかもしれないので、次は全体を作り直す
-                        }
-                        missingReferences.Add(hint);
-                        continue;
-                    }
-                    references[hint] = r;
+                    missingReferences.Add(hint);
+                    continue;
                 }
-                metadata.Add(r);
+                try
+                {
+                    metadata.Add(dll.Value);
+                }
+                catch (Exception e) when (e is BadImageFormatException or IOException or UnauthorizedAccessException)
+                {
+                    if (e is not BadImageFormatException)
+                    {
+                        shape = null; // 一時的に開けないだけかもしれないので、次は全体を作り直す
+                    }
+                    missingReferences.Add(hint);
+                    // 1 つずつ開いていたときと同じく、この DLL を参照する次のプロジェクトでは開き直す
+                    dlls[hint] = new Lazy<MetadataReference>(() => OpenDll(hint));
+                }
             }
 
             var analyzerRefs = new List<AnalyzerReference>();
@@ -301,7 +299,7 @@ public sealed class WorkspaceHost
 
         var workspace = new AdhocWorkspace();
         var solution = workspace.AddSolution(SolutionInfo.Create(SolutionId.CreateNewId(), VersionStamp.Create(), projects: infos));
-        // ワークスペースは最初の Solution を持ち続けるので、空にしておく。そのコンパイル結果が、編集したあとも解放されなくなる。
+        // ワークスペースは最初の Solution を持ち続ける。そのままだと、編集したあともコンパイル結果が解放されないので、空にする。
         workspace.ClearSolution();
         var state = warnings.Count == 0 ? "ready" : "degraded";
         var status = new LoadStatus(
@@ -324,12 +322,41 @@ public sealed class WorkspaceHost
         return shown;
     }
 
-    static DocumentInfo CreateDocument(ProjectId project, string path) =>
+    static DocumentInfo CreateDocument(ProjectId project, string path, SourceText text) =>
         DocumentInfo.Create(
             DocumentId.CreateNewId(project, path),
             Path.GetFileName(path),
-            loader: TextLoader.From(TextAndVersion.Create(ReadText(path), VersionStamp.Create(), path)),
+            loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Create(), path)),
             filePath: path);
+
+    /// <summary>
+    /// ファイルを並列に読む。ファイルを開くたびにウイルス対策ソフトのスキャンを待つことがあり、1 つずつ開くと待ち時間が積み重なる。
+    /// 読めなかったときの例外は、その <c>Value</c> を使ったところで出る。
+    /// </summary>
+    static Dictionary<string, Lazy<T>> ReadInParallel<T>(IEnumerable<string> paths, Func<string, T> read, StringComparer comparer)
+    {
+        var files = paths.Distinct(comparer).ToDictionary(p => p, p => new Lazy<T>(() => read(p)), comparer);
+        // 待つだけの時間が長いので、コアの数にはよらない
+        Parallel.ForEach(files.Values, new ParallelOptions { MaxDegreeOfParallelism = 16 }, file =>
+        {
+            try
+            {
+                _ = file.Value;
+            }
+            catch (Exception)
+            {
+                // Lazy が覚えていて、Value を使ったところでもう一度投げる
+            }
+        });
+        return files;
+    }
+
+    static MetadataReference OpenDll(string path)
+    {
+        // 壊れた DLL やネイティブ DLL（.NET のアセンブリでないもの）をここで弾く
+        System.Reflection.AssemblyName.GetAssemblyName(path);
+        return MetadataReference.CreateFromFile(path);
+    }
 
     static SourceText ReadText(string path) => SourceText.From(File.ReadAllText(path, Encoding.UTF8), Encoding.UTF8);
 
@@ -346,9 +373,13 @@ public sealed class WorkspaceHost
                 return;
             }
             var solution = state.Solution;
-            foreach (var rel in ExpandDirectories(solution, state.Root, relativePaths))
+            var changed = ExpandDirectories(solution, state.Root, relativePaths).ToList();
+            var texts = ReadInParallel(
+                changed.Select(rel => FullPath(state.Root, rel)).Where(f => IsSource(f) && File.Exists(f)), ReadText, StringComparer.Ordinal);
+            foreach (var rel in changed)
             {
                 var full = FullPath(state.Root, rel);
+                SourceText Text() => texts.TryGetValue(full, out var text) ? text.Value : ReadText(full);
                 var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
                 var exists = File.Exists(full);
                 try
@@ -356,15 +387,15 @@ public sealed class WorkspaceHost
                     if (existing.Count > 0)
                     {
                         solution = exists
-                            ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, ReadText(full)))
+                            ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, Text()))
                             : solution.RemoveDocuments([.. existing]);
                     }
-                    else if (exists && full.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                    else if (exists && IsSource(full))
                     {
                         var project = ProjectForNewFile(solution, state.Root, full);
                         if (project is not null)
                         {
-                            solution = solution.AddDocument(CreateDocument(project.Id, full));
+                            solution = solution.AddDocument(CreateDocument(project.Id, full, Text()));
                             _looseFiles.Add(rel);
                         }
                     }
@@ -514,6 +545,8 @@ public sealed class WorkspaceHost
         }
     }
 
+
+    static bool IsSource(string path) => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
 
     internal static string FullPath(string root, string relativePath) => Path.GetFullPath(Path.Combine(root, relativePath));
 
