@@ -320,6 +320,26 @@ public class DotnetWorkspaceFailureTests
     }
 
     [Fact]
+    public async Task FileSavedInAnotherEncodingIsReadAgainEvenWhenTheTextIsTheSame()
+    {
+        // バイト位置を行と列に直すのに、読んだときの文字コードを使う。本文が同じでも、文字コードが古いままだと位置がずれる
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        var text = File.ReadAllText(p.Full("Lib/Base.cs"));
+        File.WriteAllText(p.Full("Lib/Base.cs"), text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+        host.FilesChanged(["Lib/Base.cs"]);
+
+        var documents = host.Solution!.Projects.SelectMany(x => x.Documents).Where(d => d.Name == "Base.cs").ToList();
+        Assert.Equal(2, documents.Count);
+        foreach (var d in documents)
+        {
+            Assert.Equal(3, (await d.GetTextAsync()).Encoding!.GetPreamble().Length);
+        }
+    }
+
+    [Fact]
     public void DeletedFileLeavesAndNewFileOfAProjectThatRemovesItemsWaitsForAReload()
     {
         using var p = DotnetProbe.Create();

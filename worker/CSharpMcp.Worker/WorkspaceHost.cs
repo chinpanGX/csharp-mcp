@@ -600,7 +600,7 @@ public sealed class WorkspaceHost
             {
                 var full = FullPath(state.Root, rel);
                 SourceText Text() => texts.TryGetValue(full, out var text) ? text.Value : read(full);
-                var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
+                var existing = DocumentIds(solution, full);
                 var exists = File.Exists(full);
                 try
                 {
@@ -610,8 +610,10 @@ public sealed class WorkspaceHost
                         {
                             _removedDotnetFiles[full] = [.. existing.Select(id => id.ProjectId)];
                         }
+                        // 中身が同じなら入れ替えない。csproj の読み直しのあとに届く変更通知(一括変更、ブランチの切り替え)は、
+                        // 読み直しがもう反映している。入れ替えると、そのプロジェクトとそれを参照するプロジェクトをコンパイルし直す
                         solution = exists
-                            ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, Text()))
+                            ? existing.Aggregate(solution, (s, id) => SameText(s.GetDocument(id)!, Text()) ? s : s.WithDocumentText(id, Text()))
                             : solution.RemoveDocuments([.. existing]);
                     }
                     else if (exists && state.Dotnet && _removedDotnetFiles.TryGetValue(full, out var projects))
@@ -672,6 +674,20 @@ public sealed class WorkspaceHost
         {
             ReloadRequested?.Invoke(reload); // ロックの外で呼ぶ(当て直しのときは、差し替えのロックの中)
         }
+    }
+
+    /// <summary>
+    /// <paramref name="fullPath"/> のドキュメント(大文字小文字は区別しない)。ソリューションが持つパスの索引で探す。
+    /// 変更が数千件あるとき、1 件ごとにすべてのドキュメントを見ると、それだけで数秒かかる。
+    /// </summary>
+    static List<DocumentId> DocumentIds(Solution solution, string fullPath) =>
+        [.. solution.GetDocumentIdsWithFilePath(fullPath).Where(id => solution.GetDocument(id) is not null)];
+
+    /// <summary>本文も文字コードも同じか。文字コードは、バイト位置を行と列に直すのに使う(<see cref="PositionOfByteOffsetAsync"/>)。</summary>
+    static bool SameText(Document document, SourceText text)
+    {
+        var current = document.GetTextAsync().GetAwaiter().GetResult();
+        return Equals(current.Encoding, text.Encoding) && current.ContentEquals(text);
     }
 
     /// <summary>
