@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);FROM_PROPS</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>

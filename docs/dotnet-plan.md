@@ -140,8 +140,11 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 
 ### Rust 側との約束
 
-- `initialize` に `kind`(`unity` / `dotnet`)と、.NET では入口のパスを足します。`kind` がない `initialize` は Unity として扱います。
-- ワーカーは `initialize` の結果に、対応する種類の一覧を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
+- `initialize` に `kind`(`unity` / `dotnet`)と、.NET では入口のパスの配列 `entries` を足します。`kind` がない `initialize` は Unity として扱います。
+  `entries` はソリューション 1 つ、または csproj のいくつか(上の「入口」の 3)です。ソリューションをほかと一緒に渡すと `InvalidParams` です。
+  例: `{"root":"/path/to/repo","kind":"dotnet","entries":["App.slnx"]}`
+- `findReferences` には、.NET では `byteOffset`(ファイル先頭からのバイト位置)も入れます。あればワーカーは行と列ではなくこちらを使います(上の「位置」)。
+- ワーカーは `initialize` の結果に、対応する種類の一覧 `kinds`(`["unity","dotnet"]`)を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
 - .NET では、読み込みが終わるたびに、新しい通知 `projects` を送ります。中身は、プロジェクトごとの名前、ターゲットの順番、csproj のパス、シンボル、文書のパス、`project.assets.json` のパスです。
   大きなソリューションでは数 MB になりえます。読み直しのたびに全体を送り直します(差分にはしない)。Unity では送りません。
 
@@ -199,6 +202,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   - restore していない(fixture を `obj/` なしで一時フォルダに複製)と `degraded` と理由が出ること
   - SDK がない(存在しない版を `rollForward: disable` で固定した `global.json`)と `failed` と理由が出ること
   - ワーカーを読み込みの途中で止めたとき、BuildHost のプロセスが残らないこと。残るなら、Windows は Job Object、macOS はプロセスグループで、まとめて止めるようにする
+    (B1 で Windows で確かめた: 途中で止めても BuildHost は残らず、読み込みが終われば BuildHost は自分で終わる。macOS は未確認)
   - Shift_JIS のファイルで、バイト位置からの起点と、ファイルの変更のあとの本文が正しいこと
   - restore していない検出(`project.assets.json` がない、参照 DLL が 0 個)
   - ルートの外のプロジェクトへの参照の件数、生成ファイルの除外の件数

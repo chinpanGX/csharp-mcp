@@ -200,6 +200,85 @@ public class ProtocolTests
     }
 
     [Fact]
+    public async Task InitializeListsTheSupportedKinds()
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject { ["root"] = p.Root },
+        }.ToJsonString());
+
+        var res = await output.ReadUntilAsync(m => IsResponse(m, 1));
+
+        var kinds = res["result"]!["kinds"]!.AsArray().Select(k => (string?)k).ToList();
+        Assert.Equal(["unity", "dotnet"], kinds);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task DotnetKindLoadsTheEntriesAndReloadsThem()
+    {
+        using var p = DotnetProbe.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["root"] = p.Root,
+                ["kind"] = "dotnet",
+                ["entries"] = new JsonArray(DotnetProbe.Slnx),
+            },
+        }.ToJsonString());
+        var ready = await output.ReadUntilAsync(m => State(m) is "ready" or "degraded" or "failed");
+        Assert.Equal("ready", State(ready));
+        Assert.Equal(4, (int?)ready["params"]?["projects"]);
+
+        input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
+
+        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        var reloaded = await output.ReadUntilAsync(m => State(m) is not null);
+        Assert.Equal("ready", State(reloaded));
+        Assert.Equal(4, (int?)reloaded["params"]?["projects"]);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"vb"}""", "unknown kind")]
+    [InlineData("""{"kind":"dotnet"}""", "entries")]
+    [InlineData("""{"kind":"dotnet","entries":[]}""", "entries")]
+    [InlineData("""{"kind":"dotnet","entries":["A.sln","B.csproj"]}""", "only entry")]
+    public async Task InitializeRejectsBadKindsAndEntries(string extra, string reason)
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        var parameters = JsonNode.Parse(extra)!.AsObject();
+        parameters["root"] = p.Root;
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = parameters,
+        }.ToJsonString());
+
+        var res = await output.ReadUntilAsync(m => IsResponse(m, 1));
+
+        Assert.Equal(RpcException.InvalidParams, (int?)res["error"]?["code"]);
+        Assert.Contains(reason, (string?)res["error"]?["message"], StringComparison.Ordinal);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task UnknownMethodIsAnError()
     {
         var (_, input, output, run) = Start();

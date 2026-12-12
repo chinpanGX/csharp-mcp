@@ -1,3 +1,6 @@
 * text=auto
 *.rs text eol=lf
 *.sh text eol=lf
+
+# Shift_JIS のバイト列のまま置く(改行の変換もしない)
+tests/fixtures/DotnetProbeProject/App/Sjis.cs -text
