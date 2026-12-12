@@ -148,3 +148,101 @@ fn initialize_list_and_call_tools() {
     drop(stdin);
     child.wait().unwrap();
 }
+
+/// .NET のルート(Unity でない): ワーカーを起動せず、入口の決め方を find_references には毎回、ほかには最初だけ知らせる。
+#[test]
+fn dotnet_root_runs_without_a_worker_and_reports_how_the_entry_was_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let p = dir.path().join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write(
+        "A.slnx",
+        r#"<Solution><Project Path="App/App.csproj" /></Solution>"#,
+    );
+    write(
+        "B.slnx",
+        r#"<Solution><Project Path="App/App.csproj" /></Solution>"#,
+    );
+    write(
+        "App/App.csproj",
+        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#,
+    );
+    write(
+        "App/Hello.cs",
+        "public class Hello { public void Say() { Say(); } }\n",
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_csharp-mcp"))
+        .env_remove("CSHARP_MCP_WORKER")
+        .arg("--root")
+        .arg(dir.path())
+        // ワーカーを指定しても .NET では起動しない(C2 まで)
+        .arg("--worker")
+        .arg(dir.path().join("no-such-worker"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut call = |id: u64, v: Value| -> String {
+        writeln!(stdin, "{v}").unwrap();
+        stdin.flush().unwrap();
+        if v.get("id").is_none() {
+            return String::new(); // 通知
+        }
+        loop {
+            let mut line = String::new();
+            stdout.read_line(&mut line).unwrap();
+            let m: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            if m["id"] == id {
+                return m["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+            }
+        }
+    };
+    call(
+        1,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}),
+    );
+    call(
+        0,
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    );
+    let refs = |id: u64| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+        "name":"find_references","arguments":{"path":"App/Hello.cs","anchor":"Say"}}})
+    };
+    for id in [2, 3] {
+        let out = call(id, refs(id));
+        assert!(out.contains("[STATUS:LOADING_FALLBACK layer=1"), "{out}");
+        assert!(
+            out.contains("[WARN:SOLUTION_CHOSEN solution=A.slnx others=B.slnx"),
+            "{id}: {out}"
+        );
+    }
+    let out = call(
+        4,
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+        "name":"search_symbols","arguments":{"query":"Say"}}}),
+    );
+    assert!(out.starts_with("App/Hello.cs:1 | M:Hello.Say()#"), "{out}");
+    drop(call);
+    drop(stdin);
+    child.wait().unwrap();
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+    assert!(stderr.contains("csharp-mcp: entry: A.slnx"), "{stderr}");
+    assert!(
+        stderr.contains("not available for .NET projects yet"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("cannot start worker"), "{stderr}");
+}

@@ -209,6 +209,9 @@ mod tests {
 
     fn ctx_in(dir: &Path) -> Context {
         fs::create_dir_all(dir.join("Assets")).unwrap();
+        // Unity のプロジェクトにする
+        fs::create_dir_all(dir.join("ProjectSettings")).unwrap();
+        fs::write(dir.join("ProjectSettings/ProjectVersion.txt"), "").unwrap();
         let guard = PathGuard::new(dir, &[PathBuf::from("Assets")], false).unwrap();
         let workspace = Workspace::load(guard.root(), None);
         Context::new(guard, workspace)

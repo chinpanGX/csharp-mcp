@@ -422,7 +422,8 @@ fn format_result(
         res.header(h);
     }
     let sym = &result.symbol;
-    if sym.unity_message {
+    // Unity のメッセージやシリアライズは Unity のプロジェクトだけ
+    if sym.unity_message && ctx.workspace.is_unity {
         res.header(header(
             "NOTE",
             "UNITY_IMPLICIT_REF",
@@ -436,7 +437,7 @@ fn format_result(
             ],
         ));
     }
-    if sym.serialized_field {
+    if sym.serialized_field && ctx.workspace.is_unity {
         res.header(header(
             "NOTE",
             "UNITY_IMPLICIT_REF",
@@ -453,8 +454,9 @@ fn format_result(
 
     let mut refs = result.references;
     refs.sort_by(|a, b| {
-        (search::path_key(&a.path), a.line, a.column).cmp(&(
-            search::path_key(&b.path),
+        let unity = ctx.workspace.is_unity;
+        (search::path_key(unity, &a.path), a.line, a.column).cmp(&(
+            search::path_key(unity, &b.path),
             b.line,
             b.column,
         ))
@@ -526,6 +528,10 @@ mod tests {
 
     fn ctx_with(files: &[(&str, &str)]) -> (tempfile::TempDir, Context) {
         let d = tempfile::tempdir().unwrap();
+        // Unity のプロジェクトにする(Unity のメッセージの注意は Unity だけで出す)
+        fs::create_dir_all(d.path().join("Assets")).unwrap();
+        fs::create_dir_all(d.path().join("ProjectSettings")).unwrap();
+        fs::write(d.path().join("ProjectSettings/ProjectVersion.txt"), "").unwrap();
         for (p, s) in files {
             let full = d.path().join(p);
             fs::create_dir_all(full.parent().unwrap()).unwrap();
@@ -707,6 +713,26 @@ mod tests {
         let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
         assert!(out.contains("[WARN:DEGRADED unresolved_refs=3"), "{out}");
         assert!(out.contains("[NOTE:UNITY_IMPLICIT_REF"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn dotnet_has_no_unity_implicit_reference_notes() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("Player.cs"), PLAYER).unwrap();
+        let guard = PathGuard::new(d.path(), &[PathBuf::from(".")], false)
+            .unwrap()
+            .dotnet();
+        let workspace = Workspace::load(guard.root(), None);
+        let mut ctx = Context::new(guard, workspace);
+        let (w, _) = fake_worker(json!({"state": "ready", "projects": 1}), |_| {
+            move_result(true)
+        })
+        .await;
+        ctx.worker = Some(w);
+        let mut q = query("Move");
+        q.path = "Player.cs".to_string();
+        let out = find_references(Arc::new(ctx), q).await.unwrap();
+        assert!(!out.contains("UNITY_IMPLICIT_REF"), "{out}");
     }
 
     #[tokio::test]

@@ -8,7 +8,7 @@ use csharp_mcp_syntax::symbols::{self, FileSymbols, Symbol, SymbolKind, Visibili
 use crate::format::{Response, escape, header, row};
 use crate::paths::PathGuard;
 use crate::search::FileCache;
-use crate::workspace::{EXCLUDED_DIRS, Workspace};
+use crate::workspace::{Workspace, is_excluded_dir};
 
 /// get_symbol_body で一度に指定できるアンカーの数。
 pub const MAX_ANCHORS: usize = 10;
@@ -123,6 +123,20 @@ impl Context {
         })
     }
 
+    /// .NET で、csproj から推測したシンボルで `#if` を評価したファイルがあれば知らせる（応答ごとに 1 行）。
+    pub fn guessed_symbols_header(&self, res: &mut Response, f: &FileSymbols) {
+        if self.workspace.symbols_guessed && f.has_conditions {
+            res.header(header(
+                "WARN",
+                "SYMBOLS_GUESSED",
+                &[(
+                    "note",
+                    "#if was evaluated with symbols guessed from the .csproj files (first target, DefineConstants, DEBUG, TRACE); Directory.Build.props and conditions are not read, and files outside every .csproj folder get no symbols".to_string(),
+                )],
+            ));
+        }
+    }
+
     /// ファイルごとの注意（文字コード・無効分岐・構文エラー・プリプロセッサの不整合）を見出しに足す。
     /// `summarize_inactive` のときは無効分岐の NOTE を出さない（呼び出し側でまとめる）。
     fn file_headers(&self, res: &mut Response, p: &Parsed, summarize_inactive: bool) {
@@ -152,6 +166,7 @@ impl Context {
                 ],
             )),
         }
+        self.guessed_symbols_header(res, f);
         if f.inactive_branches > 0 && !summarize_inactive {
             res.header(header(
                 "NOTE",
@@ -236,7 +251,7 @@ pub fn get_outline(ctx: &Context, path: &str, opt: &OutlineOptions) -> Result<St
     let target_is_dir = target.is_dir();
     let files = if target_is_dir {
         let mut v = Vec::new();
-        collect_cs_files(&target, &mut v);
+        collect_cs_files(&target, ctx.workspace.is_unity, &mut v);
         v
     } else if target.is_file() {
         vec![target]
@@ -351,10 +366,11 @@ fn outline_line(f: &FileSymbols, s: &Symbol) -> String {
     )
 }
 
-fn collect_cs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn collect_cs_files(dir: &Path, unity: bool, out: &mut Vec<PathBuf>) {
     let mut entries = Vec::new();
     collect_files(
         dir,
+        unity,
         &|name| name.to_ascii_lowercase().ends_with(".cs"),
         &mut entries,
     );
@@ -370,25 +386,33 @@ pub(crate) struct FileEntry {
 }
 
 /// `dir` 以下で `accept(ファイル名)` を満たすファイルを集める（名前順）。
-/// 隠しディレクトリ、Unity の生成物、末尾が `~` のフォルダは見ない。シンボリックリンクはたどらない。
-pub(crate) fn collect_files(dir: &Path, accept: &dyn Fn(&str) -> bool, out: &mut Vec<FileEntry>) {
+/// 除外するフォルダ（`unity` かどうかで変わる。`is_excluded_dir`）は見ない。シンボリックリンクはたどらない。
+pub(crate) fn collect_files(
+    dir: &Path,
+    unity: bool,
+    accept: &dyn Fn(&str) -> bool,
+    out: &mut Vec<FileEntry>,
+) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
+    // .NET のルートの中にある Unity のプロジェクトには、その下で Unity の除外(Library、Temp など)を当てる。
+    // 名前の一覧で絞ってから確かめるので、ふつうのフォルダでは余分にファイルを調べない
+    let unity = unity
+        || (["Assets", "ProjectSettings"]
+            .iter()
+            .all(|n| entries.iter().any(|e| e.file_name() == *n))
+            && crate::workspace::is_unity_root(dir));
     for e in entries {
         let name = e.file_name();
         let name = name.to_string_lossy();
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
-            // 隠しディレクトリと Unity の生成物は見ない。シンボリックリンクはたどらない。
-            // 末尾が `~` のフォルダ（`Samples~` など）は Unity がコンパイルしない。
-            if !name.starts_with('.')
-                && !name.ends_with('~')
-                && !EXCLUDED_DIRS.contains(&name.as_ref())
-            {
-                collect_files(&e.path(), accept, out);
+            // 隠しディレクトリと生成物は見ない。シンボリックリンクはたどらない。
+            if !is_excluded_dir(unity, &name) {
+                collect_files(&e.path(), unity, accept, out);
             }
         } else if ft.is_file() && accept(&name) {
             let meta = e.metadata().ok();
@@ -669,6 +693,38 @@ namespace Game
             max_depth: 3,
             limit: 200,
         }
+    }
+
+    #[test]
+    fn dotnet_outline_reports_guessed_symbols_and_skips_dotnet_excluded_folders() {
+        let d = tempfile::tempdir().unwrap();
+        for (p, s) in [
+            (
+                "App/App.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#,
+            ),
+            (
+                "App/A.cs",
+                "class A {\n#if DEBUG\n void D() { }\n#endif\n}\n",
+            ),
+            ("App/obj/G.cs", "class G { }"),
+            ("App/Temp/T.cs", "class T { }"),
+        ] {
+            let full = d.path().join(p);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, s).unwrap();
+        }
+        let guard = PathGuard::new(d.path(), &[PathBuf::from(".")], false)
+            .unwrap()
+            .dotnet();
+        let workspace = Workspace::load(guard.root(), None);
+        let ctx = Context::new(guard, workspace);
+        let out = get_outline(&ctx, "App/A.cs", &opts()).unwrap();
+        assert!(out.contains("[WARN:SYMBOLS_GUESSED"), "{out}");
+        assert!(out.contains("M:A.D()#"), "{out}"); // DEBUG は推測で立つ
+        let out = get_outline(&ctx, "App", &opts()).unwrap();
+        assert!(out.contains("# App/Temp/T.cs"), "{out}"); // Temp は Unity の名前
+        assert!(!out.contains("App/obj/G.cs"), "{out}");
     }
 
     #[test]

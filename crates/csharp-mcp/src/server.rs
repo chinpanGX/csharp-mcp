@@ -123,11 +123,23 @@ impl Server {
 
     /// 起動時の警告を、最初に成功した応答の先頭に付ける。
     fn with_startup_notes(&self, body: String) -> String {
-        if self.startup_reported.swap(true, Ordering::Relaxed) {
-            return body;
-        }
+        self.with_notes(body, false)
+    }
+
+    /// `entries_every_time` なら、.NET の入口の決め方の見出し行を毎回付ける(`find_references` 用)。
+    fn with_notes(&self, body: String, entries_every_time: bool) -> String {
+        let first = !self.startup_reported.swap(true, Ordering::Relaxed);
         let ws = &self.ctx.workspace;
         let mut head = String::new();
+        if first || entries_every_time {
+            for h in &ws.entry_headers {
+                head.push_str(h);
+                head.push('\n');
+            }
+        }
+        if !first {
+            return head + &body;
+        }
         for w in &ws.warnings {
             let code = if ws.projects.is_empty() {
                 "NO_CSPROJ"
@@ -271,7 +283,7 @@ impl Server {
             ),
         };
         let out = refs::find_references(self.ctx.clone(), q).await?;
-        Ok(self.with_startup_notes(out))
+        Ok(self.with_notes(out, true))
     }
 }
 

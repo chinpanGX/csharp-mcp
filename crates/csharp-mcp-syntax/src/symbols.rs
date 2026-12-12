@@ -95,6 +95,8 @@ pub struct FileSymbols {
     /// ファイル全体の短縮ハッシュ（8 桁）。
     pub file_hash: String,
     pub inactive_branches: usize,
+    /// `#if` を評価したか(採用しなかった分岐か、採用した分岐がある)。
+    pub has_conditions: bool,
     pub preprocessor_issues: Vec<Issue>,
     /// パース後の構文木に ERROR / MISSING があるか。
     pub has_syntax_errors: bool,
@@ -168,6 +170,7 @@ pub fn extract(
         usings: ex.usings,
         file_hash: file_hash(source),
         inactive_branches: masked.inactive_branches,
+        has_conditions: masked.inactive_branches > 0 || !masked.regions.is_empty(),
         preprocessor_issues: masked.issues.clone(),
         has_syntax_errors: tree.root_node().has_error(),
     }
