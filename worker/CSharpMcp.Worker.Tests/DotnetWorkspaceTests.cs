@@ -105,8 +105,38 @@ public class DotnetWorkspaceTests(DotnetWorkspaceTests.Restored restored) : ICla
 
         Assert.Equal("Name", result.Symbol.Name);
         Assert.Equal(
-            [(6, 19, "def"), (8, 28, "call")],
+            [(6, 28, "def"), (8, 28, "call")],
             result.References.Select(r => (r.Line, r.Column, r.Kind)).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task ByteOffsetCountsMultibyteCharactersOfAUtf8FileWithoutBom()
+    {
+        var host = new WorkspaceHost();
+        host.LoadDotnet(P.Root, [DotnetProbe.Slnx]);
+        var bytes = File.ReadAllBytes(P.Full("App/Utf8.cs"));
+        var offset = bytes.AsSpan().IndexOf("Count()"u8);
+
+        var result = await host.FindReferencesAsync("App/Utf8.cs", 1, 1, "all", CancellationToken.None, byteOffset: offset);
+
+        Assert.Equal("Count", result.Symbol.Name);
+        // "    /* 日本 */ public static int " は UTF-16 で 31 文字
+        Assert.Equal(
+            [(5, 32, "def"), (7, 32, "call")],
+            result.References.Select(r => (r.Line, r.Column, r.Kind)).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task ByteOffsetInsideAMultibyteCharacterIsAnErrorOfTheRequest()
+    {
+        var host = new WorkspaceHost();
+        host.LoadDotnet(P.Root, [DotnetProbe.Slnx]);
+        var bytes = File.ReadAllBytes(P.Full("App/Utf8.cs"));
+        var inside = bytes.AsSpan().IndexOf("日"u8) + 1;
+
+        // 文字の途中は、文字コードの例外(InternalError)ではなく、要求の誤りとして返す
+        await Assert.ThrowsAsync<RpcException>(() =>
+            host.FindReferencesAsync("App/Utf8.cs", 1, 1, "all", CancellationToken.None, byteOffset: inside));
     }
 
     [Fact]
@@ -153,8 +183,7 @@ public class DotnetWorkspaceFailureTests
         var status = host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
 
         Assert.Equal("failed", status.State);
-        Assert.Contains("SDK", status.Message, StringComparison.Ordinal);
-        Assert.Contains("9.9.999", status.Message, StringComparison.Ordinal);
+        Assert.Contains("9.9.999", status.Message, StringComparison.Ordinal); // 文言は SDK の版で変わるので、版だけを見る
         Assert.Null(host.Solution);
     }
 
@@ -171,5 +200,40 @@ public class DotnetWorkspaceFailureTests
         Assert.Equal("degraded", status.State);
         Assert.Contains(status.Warnings, w => w.Contains("still using the previous projects", StringComparison.Ordinal));
         Assert.Equal(4, host.Solution!.ProjectIds.Count);
+    }
+
+    [Fact]
+    public async Task ChangingAFileOfSeveralTargetsUpdatesEveryTarget()
+    {
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        p.Write("Lib/Base.cs", "namespace Lib;\n\npublic class Base { public virtual void Walk() { } }\n");
+
+        host.FilesChanged(["Lib/Base.cs"]);
+
+        var documents = host.Solution!.Projects.SelectMany(x => x.Documents).Where(d => d.Name == "Base.cs").ToList();
+        Assert.Equal(2, documents.Count); // net8.0 と net10.0
+        foreach (var d in documents)
+        {
+            Assert.Contains("Walk", (await d.GetTextAsync()).ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void DeletedFileLeavesAndNewFileIsNotAddedYet()
+    {
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        File.Delete(p.Full("Tools/Tool.cs"));
+        p.Write("Tools/Added.cs", "namespace Tools; public class Added {}");
+
+        host.FilesChanged(["Tools/Tool.cs", "Tools/Added.cs"]);
+
+        var files = host.Solution!.Projects.SelectMany(x => x.Documents).Select(d => d.Name).ToList();
+        Assert.DoesNotContain("Tool.cs", files);
+        // csproj の既定の取り込みを見て入れるのは次の段階(B3)。それまでは入れない
+        Assert.DoesNotContain("Added.cs", files);
     }
 }

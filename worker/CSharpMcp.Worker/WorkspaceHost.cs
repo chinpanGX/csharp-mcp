@@ -435,8 +435,9 @@ public sealed class WorkspaceHost
                         _looseFiles.Remove(rel);
                     }
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
+                    // InvalidDataException: FileTextLoader（.NET）が大きすぎるファイルで投げる
                     Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
                 }
             }
@@ -635,8 +636,10 @@ public sealed class WorkspaceHost
         {
             throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is out of range (0-{bytes.Length})");
         }
-        var encoding = text.Encoding ?? Encoding.UTF8;
-        var preamble = encoding.GetPreamble();
+        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。文字の途中を指されたときに例外を出さないよう、置き換えで数える
+        var encoding = Encoding.GetEncoding(
+            (text.Encoding ?? Encoding.UTF8).CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback);
+        var preamble = (text.Encoding ?? Encoding.UTF8).GetPreamble();
         var skip = bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
         var position = encoding.GetCharCount(bytes, skip, Math.Max(0, offset - skip));
         if (position > text.Length)

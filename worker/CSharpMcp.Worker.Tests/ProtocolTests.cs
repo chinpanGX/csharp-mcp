@@ -241,6 +241,23 @@ public class ProtocolTests
         Assert.Equal("ready", State(ready));
         Assert.Equal(4, (int?)ready["params"]?["projects"]);
 
+        var offset = File.ReadAllBytes(p.Full(DotnetProbe.SjisPath)).AsSpan().IndexOf("Name()"u8);
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 2,
+            ["method"] = "findReferences",
+            ["params"] = new JsonObject
+            {
+                ["path"] = DotnetProbe.SjisPath,
+                ["line"] = 1,
+                ["column"] = 1,
+                ["byteOffset"] = offset,
+            },
+        }.ToJsonString());
+        var found = await output.ReadUntilAsync(m => IsResponse(m, 2));
+        Assert.Equal("Name", (string?)found["result"]?["symbol"]?["name"]);
+
         input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
 
         Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
