@@ -60,11 +60,24 @@ public sealed class WorkspaceHost
     /// <summary>.NET で、ディスクから消えたのでプロジェクトから外したファイル(フルパス)と、入っていたプロジェクト。戻ってきたら入れ直す。</summary>
     readonly Dictionary<string, ProjectId[]> _removedDotnetFiles = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>.NET の、組み立て中の読み直しの数(取り消したものは数えない)。</summary>
+    int _reloading;
+
+    /// <summary>受け取ったファイルの変更の通し番号。</summary>
+    long _changeCount;
+
+    /// <summary>読み直しの間に受け取ったファイルの変更(通し番号とルートからの相対パス)。差し替えたあとに当て直す。</summary>
+    readonly List<(long Seq, string Path)> _changeLog = [];
+
     /// <summary>
     /// .NET で、新しいファイルが入るかを MSBuild に聞き直す(読み直す)必要ができたとき。引数は理由。
     /// 読み直しは呼び出し側(<see cref="WorkerServer"/>)が行う。
     /// </summary>
     public event Action<string>? ReloadRequested;
+
+    /// <summary>.NET なら、読み込んだプロジェクトの説明(<c>projects</c> 通知の中身)。Unity やまだ読み込んでいなければ null。</summary>
+    public IReadOnlyList<DotnetProject>? DescribeProjects() =>
+        Volatile.Read(ref _state) is { Dotnet: true } state ? DotnetLoader.Describe(state.Solution, state.Root) : null;
 
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
     public Solution? Solution => Volatile.Read(ref _state)?.Solution;
@@ -115,36 +128,127 @@ public sealed class WorkspaceHost
 
     /// <summary>
     /// .NET のプロジェクトを入口(ソリューション、または csproj のいくつか)から <c>MSBuildWorkspace</c> で読む。
-    /// 読み直しで失敗したときは、前のワークスペースを使い続ける。
+    /// 読み直しで失敗したときは、前のワークスペースを使い続ける。読み込みの間は、変更も検索も待たせる(最初の読み込みに使う)。
     /// </summary>
     public LoadStatus LoadDotnet(string root, IReadOnlyList<string> entries, CancellationToken ct = default)
     {
         lock (_writeGate)
         {
             root = Path.GetFullPath(root);
-            var previous = _state;
             var before = DotnetLayout.TakeSnapshot(root);
             var (solution, status) = DotnetLoader.Load(root, entries, ct);
-            if (solution is null)
-            {
-                return previous is null
-                    ? status
-                    : new LoadStatus(
-                        "degraded",
-                        previous.Solution.ProjectIds.Count,
-                        DotnetLoader.CountFiles(previous.Solution),
-                        0,
-                        [$"reload failed ({status.Message}); still using the previous projects"]);
-            }
-            var layout = DotnetLayout.Create(solution, root, before);
-            var background = new CancellationTokenSource();
-            Volatile.Write(ref _state, new State(
-                solution, root, null, status, Dotnet: true, layout, HasGeneratorOutputAsync(solution, background.Token), background));
-            previous?.Background?.Cancel(); // 古い Solution のジェネレーターを動かし続けない
-            _looseFiles.Clear();
-            _removedDotnetFiles.Clear();
-            return status;
+            return SwapDotnet(root, solution, status, before, replay: []);
         }
+    }
+
+    /// <summary>
+    /// .NET の読み直し。検索を止めないよう、組み立ては変更の列の外で行い、差し替えだけを列で行う。
+    /// 組み立ての間も、ファイルの変更は前の中身に当たり、検索は前の中身で答える(結果に <c>reloading</c> が付く)。
+    /// 組み立てを始めてから届いた変更は、差し替えたあとにディスクから読み直して当て直す。
+    /// 取り消すと(次の読み直しが来たときなど) <see cref="OperationCanceledException"/> を投げ、前の中身のまま。
+    /// </summary>
+    /// <returns>差し替えたあとの状態。</returns>
+    public async Task<LoadStatus> ReloadDotnetAsync(string root, IReadOnlyList<string> entries, CancellationToken ct)
+    {
+        root = Path.GetFullPath(root);
+        long since;
+        lock (_writeGate)
+        {
+            _reloading++;
+            since = _changeCount;
+        }
+        var swapped = new TaskCompletionSource<LoadStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var (before, solution, status) = await Task.Run(() =>
+            {
+                var snapshot = DotnetLayout.TakeSnapshot(root);
+                var (s, st) = DotnetLoader.Load(root, entries, ct);
+                return (snapshot, s, st);
+            }, ct);
+            Enqueue(() =>
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    swapped.TrySetCanceled(ct);
+                    return;
+                }
+                try
+                {
+                    lock (_writeGate)
+                    {
+                        var replay = _changeLog.Where(c => c.Seq > since).Select(c => c.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        EndReload();
+                        swapped.TrySetResult(SwapDotnet(root, solution, status, before, replay));
+                    }
+                }
+                catch (Exception e)
+                {
+                    swapped.TrySetException(e);
+                }
+            }, "reload");
+        }
+        catch
+        {
+            lock (_writeGate)
+            {
+                EndReload();
+            }
+            throw;
+        }
+        try
+        {
+            return await swapped.Task;
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_writeGate)
+            {
+                EndReload(); // 差し替えの前に取り消された
+            }
+            throw;
+        }
+    }
+
+    /// <summary>読み直しを 1 つ終える(<see cref="_writeGate"/> の中で呼ぶ)。読み直しがなくなれば、変更の記録を捨てる。</summary>
+    void EndReload()
+    {
+        if (--_reloading == 0)
+        {
+            _changeLog.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 読み込んだ <paramref name="solution"/> に差し替え、<paramref name="replay"/>(組み立ての間に届いた変更)をディスクから読み直して当てる。
+    /// <paramref name="solution"/> が null(読み込めなかった)なら、前のワークスペースを使い続ける。<see cref="_writeGate"/> の中で呼ぶ。
+    /// </summary>
+    LoadStatus SwapDotnet(string root, Solution? solution, LoadStatus status, DotnetLayout.Snapshot before, List<string> replay)
+    {
+        var previous = _state;
+        if (solution is null)
+        {
+            return previous is null
+                ? status
+                : new LoadStatus(
+                    "degraded",
+                    previous.Solution.ProjectIds.Count,
+                    DotnetLoader.CountFiles(previous.Solution),
+                    0,
+                    [$"reload failed ({status.Message}); still using the previous projects"]);
+        }
+        var layout = DotnetLayout.Create(solution, root, before);
+        var background = new CancellationTokenSource();
+        Volatile.Write(ref _state, new State(
+            solution, root, null, status, Dotnet: true, layout, HasGeneratorOutputAsync(solution, background.Token), background));
+        previous?.Background?.Cancel(); // 古い Solution のジェネレーターを動かし続けない
+        _looseFiles.Clear();
+        _removedDotnetFiles.Clear();
+        if (replay.Count > 0)
+        {
+            FilesChanged(replay);
+        }
+        return status with { Documents = DotnetLoader.CountFiles(_state!.Solution) };
     }
 
     static int CountDocuments(Solution solution) => solution.Projects.Sum(p => p.DocumentIds.Count);
@@ -461,6 +565,10 @@ public sealed class WorkspaceHost
                 return;
             }
             var solution = state.Solution;
+            if (_reloading > 0)
+            {
+                _changeLog.AddRange(relativePaths.Select(rel => (++_changeCount, rel)));
+            }
             Func<string, SourceText> read = state.Dotnet ? DotnetLoader.ReadText : ReadText;
             var changed = ExpandDirectories(solution, state.Root, relativePaths).ToList();
             var texts = ReadInParallel(
@@ -718,7 +826,12 @@ public sealed class WorkspaceHost
         // 裏の調べが終わっていなければ待たずに、出力がある側に倒す(全プロジェクトのコンパイルを待たせない)
         IEnumerable<string> notSearched = state.GeneratorOutput is { IsCompletedSuccessfully: true, Result: false } ? [] : ["generators"];
         notSearched = notSearched.Concat(state.Layout.NotSearchedFiles).ToList();
-        return notSearched.Any() ? result with { NotSearched = [.. notSearched] } : result;
+        return result with
+        {
+            NotSearched = notSearched.Any() ? [.. notSearched] : null,
+            // 読み直しの組み立て中は、前の中身で答えている(古いかもしれない)
+            Reloading = Volatile.Read(ref _reloading) > 0 ? true : null,
+        };
     }
 
     /// <summary>

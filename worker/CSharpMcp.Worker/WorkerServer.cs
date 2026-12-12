@@ -24,6 +24,9 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     /// <summary><c>initialize</c> で決めた読み込み方。<c>reload</c> でも同じものを使う。</summary>
     Func<CancellationToken, LoadStatus>? _load;
 
+    /// <summary>.NET の、検索を止めない読み直し(読み込み済みのときに <see cref="_load"/> の代わりに使う)。Unity では null。</summary>
+    Func<CancellationToken, Task<LoadStatus>>? _reload;
+
     /// <summary>いちばん新しい読み込み(列で待っているものを含む)の取り消し。新しい読み込みが来たら、前のものは取り消す。</summary>
     CancellationTokenSource? _loading;
 
@@ -181,6 +184,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             throw new RpcException(RpcException.InvalidParams, "a solution must be the only entry");
         }
         var paths = entries.Select(e => e!).ToList();
+        Volatile.Write(ref _reload, ct => _host.ReloadDotnetAsync(root, paths, ct));
         return ct => _host.LoadDotnet(root, paths, ct);
     }
 
@@ -193,6 +197,33 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     {
         var cts = new CancellationTokenSource();
         Interlocked.Exchange(ref _loading, cts)?.Cancel();
+        if (Volatile.Read(ref _reload) is { } reload && _host.Solution is not null)
+        {
+            // .NET の読み直しは、組み立ての間も前の中身で答える。状態は ready のままにし、loading は送らない
+            _ = Task.Run(async () =>
+            {
+                LoadStatus status;
+                try
+                {
+                    status = await reload(cts.Token);
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine($"csharp-mcp-worker: reload failed: {e}");
+                    return; // 前の中身のまま。状態も前のまま
+                }
+                if (!_stopping.IsCancellationRequested)
+                {
+                    await WriteProjectsAsync();
+                    await WriteStatusAsync(status);
+                }
+            });
+            return;
+        }
         _host.Enqueue(() =>
         {
             if (cts.IsCancellationRequested || _stopping.IsCancellationRequested)
@@ -214,6 +245,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
                 Console.Error.WriteLine($"csharp-mcp-worker: load failed: {e}");
                 status = new LoadStatus("failed", 0, 0, 0, [], $"{e.GetType().Name}: {e.Message}");
             }
+            WriteProjectsAsync().GetAwaiter().GetResult();
             WriteStatusAsync(status).GetAwaiter().GetResult();
         }, "load");
     }
@@ -237,6 +269,17 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         obj[name] is JsonValue v && v.TryGetValue<int>(out var n)
             ? n
             : throw new RpcException(RpcException.InvalidParams, $"{name} must be an integer");
+
+    /// <summary>.NET なら、読み込んだプロジェクトを <c>projects</c> 通知で送る(status より先。Rust が ready を見たときには届いている)。</summary>
+    Task WriteProjectsAsync() =>
+        _host.DescribeProjects() is { } projects
+            ? WriteAsync(new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["method"] = "projects",
+                ["params"] = new JsonObject { ["projects"] = JsonSerializer.SerializeToNode(projects, s_json) },
+            })
+            : Task.CompletedTask;
 
     Task WriteStatusAsync(LoadStatus status) =>
         WriteAsync(new JsonObject

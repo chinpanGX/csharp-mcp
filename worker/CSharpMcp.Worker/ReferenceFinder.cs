@@ -23,13 +23,15 @@ public sealed record ReferenceItem(string Path, int Line, int Column, string Kin
 
 /// <param name="OutsideRoot">ルートの外の文書にあったので外した位置の数。</param>
 /// <param name="GeneratedExcluded">.NET で、<c>obj/</c> の下の生成ファイルにあったので外した位置の数。</param>
+/// <param name="Reloading">.NET で、読み直しの組み立て中なので前の中身で答えたなら true。そうでなければ null。</param>
 /// <param name="NotSearched">.NET で、検索していないので参照が漏れうるものの種類(generators、xaml、razor、cshtml)。なければ null。</param>
 public sealed record FindReferencesResult(
     SymbolSummary Symbol,
     IReadOnlyList<ReferenceItem> References,
     int OutsideRoot = 0,
     int GeneratedExcluded = 0,
-    IReadOnlyList<string>? NotSearched = null);
+    IReadOnlyList<string>? NotSearched = null,
+    bool? Reloading = null);
 
 internal static class ReferenceFinder
 {
