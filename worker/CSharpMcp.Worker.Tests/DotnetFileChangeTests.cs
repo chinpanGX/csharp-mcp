@@ -117,6 +117,19 @@ public class DotnetFileChangeTests
     public void FileAddedNextToAProjectThatIncludesFilesFromOutsideItsFolderIsLeftToAReload()
     {
         using var p = DotnetProbe.Create();
+        IncludeShared(p);
+        var (host, reloads) = Load(p);
+        p.Write("Shared/More.cs", "namespace Shared; public static class More {}");
+
+        host.FilesChanged(["Shared/More.cs"]);
+
+        // Shared はどの csproj のフォルダでもないが、Tools がフォルダの外を取り込んでいる
+        Assert.Single(reloads);
+    }
+
+    /// <summary>Tools が csproj のフォルダの外(<c>../Shared</c>)を取り込むようにする。</summary>
+    static void IncludeShared(DotnetProbe p)
+    {
         p.Write("Shared/Common.cs", "namespace Shared; public static class Common {}");
         p.Write("Tools/Tools.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
@@ -127,13 +140,54 @@ public class DotnetFileChangeTests
               </ItemGroup>
             </Project>
             """);
+    }
+
+    [Fact]
+    public void ChangingAFileThatNoProjectCompilesDoesNotReloadEvenWhenAProjectIncludesFilesFromOutside()
+    {
+        using var p = DotnetProbe.Create();
+        IncludeShared(p);
+        p.Write("Loose.cs", "public class Loose {}");
+        var (host, reloads) = Load(p);
+        p.Write("Loose.cs", "public class Loose { int x; }");
+
+        host.FilesChanged(["Loose.cs"]);
+        host.FilesChanged(["Loose.cs"]);
+
+        // 読み込んだときにあって、どのプロジェクトにも入っていなかったファイル。保存するたびに読み直さない
+        Assert.Empty(reloads);
+    }
+
+    [Fact]
+    public void FileAddedOutsideEveryProjectFolderIsLeftToAReloadEvenWhenTheRootIsUnderADotFolder()
+    {
+        // superpowers の worktree などは、.worktrees/ の下にリポジトリがある
+        using var p = DotnetProbe.Create(under: ".worktrees/feat");
+        IncludeShared(p);
         var (host, reloads) = Load(p);
         p.Write("Shared/More.cs", "namespace Shared; public static class More {}");
 
         host.FilesChanged(["Shared/More.cs"]);
 
-        // Shared はどの csproj のフォルダでもないが、Tools がフォルダの外を取り込んでいる
         Assert.Single(reloads);
+    }
+
+    [Fact]
+    public void FileCreatedWhileTheProjectsWereLoadingIsNotTakenForARemovedFile()
+    {
+        using var p = DotnetProbe.Create();
+        var before = DotnetLayout.TakeSnapshot(p.Root);
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        // 読み込みの途中(MSBuild が glob を評価したあと)にできたファイル(AI が続けてファイルを作るときなど)
+        p.Write("App/Late.cs", "namespace App; public class Late {}");
+
+        var layout = DotnetLayout.Create(host.Solution!, p.Root, before);
+        var (addTo, reload) = layout.PlanAddition(Path.GetFullPath(p.Full("App/Late.cs")));
+
+        // 外してあるファイルとして無視せず、既定の取り込みの App に入れる
+        Assert.Equal(["App"], addTo.Select(id => host.Solution!.GetProject(id)!.Name));
+        Assert.False(reload);
     }
 
     [Fact]

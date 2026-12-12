@@ -14,8 +14,19 @@ internal sealed class DotnetLayout
     /// </summary>
     static readonly HashSet<string> s_excludedNames = new(StringComparer.Ordinal) { "bin", "obj", "node_modules" };
 
-    /// <summary>検索しない(XAML や Razor からの参照は返らない)ので、あれば知らせるファイルの種類。</summary>
-    static readonly string[] s_notSearchedKinds = ["xaml", "razor", "cshtml"];
+    /// <summary>
+    /// 検索しない(XAML や Razor からの参照は返らない)ので、あれば知らせるファイルの拡張子と種類。
+    /// Avalonia の .axaml も XAML として数える。
+    /// </summary>
+    static readonly Dictionary<string, string> s_notSearched = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".xaml"] = "xaml",
+        [".axaml"] = "xaml",
+        [".razor"] = "razor",
+        [".cshtml"] = "cshtml",
+    };
+
+    static readonly string[] s_notSearchedOrder = ["xaml", "razor", "cshtml"];
 
     /// <param name="Dir">csproj のフォルダ(末尾に区切りを付ける)。</param>
     /// <param name="Default">ドキュメントが「csproj のフォルダの下の全 .cs」と一致する(既定の取り込みのまま)。</param>
@@ -23,13 +34,16 @@ internal sealed class DotnetLayout
 
     readonly List<ProjectFolder> _projects;
 
-    /// <summary>csproj のフォルダの下にあるが、どのプロジェクトのドキュメントでもない .cs(<c>Compile Remove</c> で外したものなど)。</summary>
+    /// <summary>
+    /// 読み込む前にディスクにあったが、どのプロジェクトのドキュメントでもない .cs(<c>Compile Remove</c> で外したものなど)。
+    /// csproj のフォルダの下のもの。フォルダの外を取り込むプロジェクトがあるときは、ルートの下のもの。
+    /// </summary>
     readonly HashSet<string> _removed;
 
     /// <summary>フォルダの外のファイルを取り込むプロジェクト(<c>../Shared/**/*.cs</c> など)がある。</summary>
     readonly bool _includesOutside;
 
-    /// <summary>csproj のフォルダの下にある <see cref="s_notSearchedKinds"/>。</summary>
+    /// <summary>csproj のフォルダの下にある、検索しないファイルの種類(xaml、razor、cshtml の順)。</summary>
     public IReadOnlyList<string> NotSearchedFiles { get; }
 
     DotnetLayout(List<ProjectFolder> projects, HashSet<string> removed, bool includesOutside, IReadOnlyList<string> notSearchedFiles)
@@ -40,39 +54,46 @@ internal sealed class DotnetLayout
         NotSearchedFiles = notSearchedFiles;
     }
 
-    public static DotnetLayout Create(Solution solution)
+    /// <summary>
+    /// 読み込みを始める前のルートの下の .cs と、検索しないファイル。MSBuild が glob を評価したあとにできたファイルを、
+    /// 外してあるファイルと取り違えないよう、読み込みの前に歩く(読み込みの間にできたファイルは、ここに入らず、新しいファイルとして扱われる)。
+    /// </summary>
+    public sealed record Snapshot(HashSet<string> Sources, List<(string Path, string Kind)> NotSearched);
+
+    public static Snapshot TakeSnapshot(string root) => Walk(WithSeparator(Path.GetFullPath(root)));
+
+    public static DotnetLayout Create(Solution solution, string root, Snapshot before)
     {
-        var walked = new Dictionary<string, (HashSet<string> Sources, HashSet<string> Kinds)>(StringComparer.OrdinalIgnoreCase);
         var projects = new List<ProjectFolder>();
         var documents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var includesOutside = false;
+        // フォルダの下の .cs を前方一致の範囲で取り出せるよう、並べておく
+        var sorted = before.Sources.Order(StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var project in solution.Projects)
         {
             if (Path.GetDirectoryName(project.FilePath) is not { } csprojDir)
             {
                 continue;
             }
-            var dir = csprojDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!walked.TryGetValue(dir, out var found))
-            {
-                // shortcut: 入れ子のプロジェクトのフォルダは、親を歩くときにも歩く。遅ければ、1 回の歩きで分ける
-                walked[dir] = found = Walk(dir);
-            }
+            var dir = WithSeparator(csprojDir);
             var docs = project.Documents
                 .Select(d => d.FilePath)
                 .OfType<string>()
-                .Where(f => !IsExcludedUnder(dir, f))
+                .Where(f => !IsGenerated(root, dir, f))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            documents.UnionWith(docs);
             var outside = docs.Any(f => !f.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
             includesOutside |= outside;
-            projects.Add(new ProjectFolder(project.Id, dir, !outside && docs.SetEquals(found.Sources)));
-            documents.UnionWith(docs);
-            onDisk.UnionWith(found.Sources);
+            var sources = Under(sorted, dir).Where(f => !IsExcludedUnder(dir, f));
+            // 読み込みの間にできたファイル(歩いたときになかったもの)は比べない
+            var compared = docs.Where(before.Sources.Contains);
+            projects.Add(new ProjectFolder(project.Id, dir, !outside && compared.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(sources)));
         }
-        onDisk.ExceptWith(documents);
-        var kinds = s_notSearchedKinds.Where(k => walked.Values.Any(w => w.Kinds.Contains(k))).ToList();
-        return new DotnetLayout(projects, onDisk, includesOutside, kinds);
+        var removed = before.Sources.Where(f => !documents.Contains(f) && (includesOutside || projects.Any(p => f.StartsWith(p.Dir, StringComparison.OrdinalIgnoreCase))));
+        var kinds = s_notSearchedOrder
+            .Where(k => before.NotSearched.Any(n => n.Kind == k && projects.Any(p => n.Path.StartsWith(p.Dir, StringComparison.OrdinalIgnoreCase))))
+            .ToList();
+        return new DotnetLayout(projects, removed.ToHashSet(StringComparer.OrdinalIgnoreCase), includesOutside, kinds);
     }
 
     /// <summary>
@@ -96,47 +117,69 @@ internal sealed class DotnetLayout
         return ([.. owners.Where(p => p.Default).Select(p => p.Id)], owners.Any(p => !p.Default));
     }
 
-    /// <summary><paramref name="root"/> から <paramref name="path"/> までに、探さないフォルダがある。</summary>
+    /// <summary>
+    /// <paramref name="root"/> から <paramref name="path"/> までに、探さないフォルダがある。
+    /// <paramref name="path"/> がルートの外なら false(ルートより上の名前は見ない。<c>.worktrees/</c> の下のリポジトリなど)。
+    /// </summary>
     public static bool IsExcludedUnder(string root, string path)
     {
         var rel = Path.GetRelativePath(root, path);
-        if (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel))
+        if (rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(rel))
         {
-            // ルートの外。artifacts/obj/... のような生成物の置き場は、パス全体で見る
-            rel = path;
+            return false;
         }
-        var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return parts.SkipLast(1).Any(IsExcludedName);
+        return rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).SkipLast(1).Any(IsExcludedName);
     }
+
+    /// <summary>
+    /// 生成物の置き場(obj/ など)のドキュメント。csproj のフォルダの下ならそこから、外ならルートから見る
+    /// (artifacts の配置の <c>artifacts/obj/...</c> も外す)。
+    /// </summary>
+    static bool IsGenerated(string root, string dir, string path) =>
+        path.StartsWith(dir, StringComparison.OrdinalIgnoreCase) ? IsExcludedUnder(dir, path) : IsExcludedUnder(root, path);
 
     static bool IsExcludedName(string name) => s_excludedNames.Contains(name) || name.StartsWith('.');
 
-    /// <summary>フォルダの下の .cs と、<see cref="s_notSearchedKinds"/> の種類。探さないフォルダには入らない。</summary>
-    static (HashSet<string> Sources, HashSet<string> Kinds) Walk(string dir)
+    /// <summary><paramref name="sorted"/>(大文字小文字を区別しない順)のうち、<paramref name="dir"/> の下のもの。</summary>
+    static IEnumerable<string> Under(string[] sorted, string dir)
     {
-        var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var kinds = new HashSet<string>(StringComparer.Ordinal);
+        var i = Array.BinarySearch(sorted, dir, StringComparer.OrdinalIgnoreCase);
+        for (i = i < 0 ? ~i : i; i < sorted.Length && sorted[i].StartsWith(dir, StringComparison.OrdinalIgnoreCase); i++)
+        {
+            yield return sorted[i];
+        }
+    }
+
+    static string WithSeparator(string dir) => dir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+    /// <summary>
+    /// フォルダの下を歩く。探さないフォルダには入らない。
+    /// shortcut: シンボリックリンクやジャンクションの先は歩かない。MSBuild はたどるので、そのプロジェクトは「既定でない」になり、
+    /// ファイルを足すたびに読み直す(結果は正しく、遅くなるだけ)。問題になったら、たどって循環を防ぐ
+    /// </summary>
+    static Snapshot Walk(string dir)
+    {
+        var snapshot = new Snapshot(new HashSet<string>(StringComparer.OrdinalIgnoreCase), []);
         var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint };
-        var pending = new Stack<string>([dir]);
+        var pending = new Stack<DirectoryInfo>([new DirectoryInfo(dir)]);
         while (pending.TryPop(out var current))
         {
             try
             {
-                foreach (var file in Directory.EnumerateFiles(current, "*", options))
+                foreach (var file in current.EnumerateFiles("*", options))
                 {
-                    var ext = Path.GetExtension(file).TrimStart('.').ToLowerInvariant();
-                    if (ext == "cs")
+                    if (file.Extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
                     {
-                        sources.Add(file);
+                        snapshot.Sources.Add(file.FullName);
                     }
-                    else if (s_notSearchedKinds.Contains(ext))
+                    else if (s_notSearched.TryGetValue(file.Extension, out var kind))
                     {
-                        kinds.Add(ext);
+                        snapshot.NotSearched.Add((file.FullName, kind));
                     }
                 }
-                foreach (var sub in Directory.EnumerateDirectories(current, "*", options))
+                foreach (var sub in current.EnumerateDirectories("*", options))
                 {
-                    if (!IsExcludedName(Path.GetFileName(sub)))
+                    if (!IsExcludedName(sub.Name))
                     {
                         pending.Push(sub);
                     }
@@ -144,9 +187,9 @@ internal sealed class DotnetLayout
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"csharp-mcp-worker: cannot list {current}: {e.Message}");
+                Console.Error.WriteLine($"csharp-mcp-worker: cannot list {current.FullName}: {e.Message}");
             }
         }
-        return (sources, kinds);
+        return snapshot;
     }
 }

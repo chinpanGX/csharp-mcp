@@ -38,6 +38,7 @@ public sealed class WorkspaceHost
     /// <param name="Dotnet">.NET のプロジェクト(<see cref="DotnetLoader"/> で読んだもの)なら true。</param>
     /// <param name="Layout">.NET で、読み込んだ時点のプロジェクトとフォルダの対応。</param>
     /// <param name="GeneratorOutput">.NET で、読み込んだ時点にソースジェネレーターの出力を持つプロジェクトがあるか(裏で調べる)。</param>
+    /// <param name="Background">裏の調べ(<paramref name="GeneratorOutput"/>)の取り消し。読み直しで差し替えたら取り消す。</param>
     sealed record State(
         Solution Solution,
         string Root,
@@ -45,7 +46,8 @@ public sealed class WorkspaceHost
         LoadStatus Status,
         bool Dotnet = false,
         DotnetLayout? Layout = null,
-        Task<bool>? GeneratorOutput = null);
+        Task<bool>? GeneratorOutput = null,
+        CancellationTokenSource? Background = null);
 
     readonly object _writeGate = new();
     readonly object _changesGate = new();
@@ -121,6 +123,7 @@ public sealed class WorkspaceHost
         {
             root = Path.GetFullPath(root);
             var previous = _state;
+            var before = DotnetLayout.TakeSnapshot(root);
             var (solution, status) = DotnetLoader.Load(root, entries, ct);
             if (solution is null)
             {
@@ -133,8 +136,11 @@ public sealed class WorkspaceHost
                         0,
                         [$"reload failed ({status.Message}); still using the previous projects"]);
             }
-            var layout = DotnetLayout.Create(solution);
-            Volatile.Write(ref _state, new State(solution, root, null, status, Dotnet: true, layout, HasGeneratorOutputAsync(solution)));
+            var layout = DotnetLayout.Create(solution, root, before);
+            var background = new CancellationTokenSource();
+            Volatile.Write(ref _state, new State(
+                solution, root, null, status, Dotnet: true, layout, HasGeneratorOutputAsync(solution, background.Token), background));
+            previous?.Background?.Cancel(); // 古い Solution のジェネレーターを動かし続けない
             _looseFiles.Clear();
             _removedDotnetFiles.Clear();
             return status;
@@ -146,28 +152,34 @@ public sealed class WorkspaceHost
     /// <summary>
     /// ソースジェネレーターの出力を持つプロジェクトがあるか。SDK はどのプロジェクトにも標準のジェネレーターを入れるので、
     /// 「ジェネレーターがある」ではなく「出力がある」で決める。ジェネレーターを動かすので、読み込みを待たせないよう裏で始める。
+    /// プロジェクトを並列に調べ、見つかったら残りは止める。
     /// shortcut: 読み込んだ時点の結果を、次の読み直しまで使う。編集で出力ができた・なくなったことは反映しない
     /// </summary>
-    static Task<bool> HasGeneratorOutputAsync(Solution solution) => Task.Run(async () =>
+    static Task<bool> HasGeneratorOutputAsync(Solution solution, CancellationToken ct) => Task.Run(async () =>
     {
+        using var found = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            foreach (var project in solution.Projects)
+            await Parallel.ForEachAsync(solution.Projects, found.Token, async (project, token) =>
             {
-                if ((await project.GetSourceGeneratedDocumentsAsync()).Any())
+                if ((await project.GetSourceGeneratedDocumentsAsync(token)).Any())
                 {
-                    return true;
+                    await found.CancelAsync();
                 }
-            }
+            });
             return false;
+        }
+        catch (OperationCanceledException) when (found.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return true;
         }
         catch (Exception e)
         {
-            // 分からないときは「検索していないものがある」と知らせる側に倒す
+            // 分からないとき(取り消したときを含む)は「検索していないものがある」と知らせる側に倒す
             Console.Error.WriteLine($"csharp-mcp-worker: cannot run source generators: {e.Message}");
             return true;
         }
-    });
+    }, CancellationToken.None);
 
     /// <summary>
     /// ドキュメントを csproj とディスクに合わせる。読めないファイルがあれば null を返す（全体を作り直す）。
@@ -441,6 +453,7 @@ public sealed class WorkspaceHost
     /// </summary>
     public void FilesChanged(IEnumerable<string> relativePaths)
     {
+        string? reload = null;
         lock (_writeGate)
         {
             if (_state is not { } state)
@@ -450,7 +463,6 @@ public sealed class WorkspaceHost
             var solution = state.Solution;
             Func<string, SourceText> read = state.Dotnet ? DotnetLoader.ReadText : ReadText;
             var changed = ExpandDirectories(solution, state.Root, relativePaths).ToList();
-            string? reload = null;
             var texts = ReadInParallel(
                 changed.Select(rel => FullPath(state.Root, rel)).Where(f => IsSource(f) && File.Exists(f)), read, StringComparer.Ordinal);
             foreach (var rel in changed)
@@ -484,17 +496,18 @@ public sealed class WorkspaceHost
                     }
                     else if (exists && IsSource(full) && state.Layout is { } layout && !DotnetLayout.IsExcludedUnder(state.Root, full))
                     {
-                        // 既定の取り込みのままのプロジェクトには入れる。そうでないものがあれば、読み直しを待つ間も入れておく
+                        // 既定の取り込みのままのプロジェクトには入れる。そうでないものがあれば、読み直しを待つ間も入れておく。
+                        // 読み直しは、ファイルを読めなかった(保存中でロックされているなど)ときも求める
                         var (addTo, needsReload) = layout.PlanAddition(full);
+                        if (needsReload)
+                        {
+                            reload ??= $"{rel} was added where MSBuild must decide whether it is compiled";
+                        }
                         var ids = addTo.Where(solution.ContainsProject).ToList();
                         if (ids.Count > 0)
                         {
                             var text = Text();
                             solution = ids.Aggregate(solution, (s, id) => s.AddDocument(CreateDocument(id, full, text)));
-                        }
-                        if (needsReload)
-                        {
-                            reload ??= $"{rel} was added where MSBuild must decide whether it is compiled";
                         }
                     }
                     else if (exists && IsSource(full) && !state.Dotnet)
@@ -518,10 +531,10 @@ public sealed class WorkspaceHost
                 }
             }
             Volatile.Write(ref _state, state with { Solution = solution });
-            if (reload is not null)
-            {
-                ReloadRequested?.Invoke(reload);
-            }
+        }
+        if (reload is not null)
+        {
+            ReloadRequested?.Invoke(reload); // ロックの外で呼ぶ
         }
     }
 
@@ -702,7 +715,8 @@ public sealed class WorkspaceHost
         {
             return result; // Unity
         }
-        IEnumerable<string> notSearched = state.GeneratorOutput is { } g && await g.WaitAsync(ct) ? ["generators"] : [];
+        // 裏の調べが終わっていなければ待たずに、出力がある側に倒す(全プロジェクトのコンパイルを待たせない)
+        IEnumerable<string> notSearched = state.GeneratorOutput is { IsCompletedSuccessfully: true, Result: false } ? [] : ["generators"];
         notSearched = notSearched.Concat(state.Layout.NotSearchedFiles).ToList();
         return notSearched.Any() ? result with { NotSearched = [.. notSearched] } : result;
     }
