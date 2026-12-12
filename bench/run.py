@@ -596,7 +596,9 @@ def cmd_tokens(a):
     for path in map(pathlib.Path, a.results):
         res = json.loads(path.read_text("utf-8"))
         add_tokens(res, count)
-        path.write_text(json.dumps(res), "utf-8")
+        tmp = path.with_name(path.name + ".tmp")  # 書き込みの途中で止まっても、計測の結果を壊さない
+        tmp.write_text(json.dumps(res), "utf-8")
+        os.replace(tmp, path)
         say(f"{path}: tools={res['meta'].get('tool_definition_tokens')} tokens ({TOKEN_MODEL})")
 
 

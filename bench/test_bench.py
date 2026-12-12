@@ -468,6 +468,11 @@ class Tokens(unittest.TestCase):
         b["meta"].pop("token_model")
         compare.merge([a, b])  # 数えていない結果とは並べられる(その列は空になる)
 
+    def test_merged_label_shows_tool_tokens_only_when_every_file_was_counted(self):
+        a, b = self.counted(), result()
+        m = compare.metrics(compare.merge([a, b])[0])
+        self.assertIsNone(m["ツールの説明の大きさ(トークン)"][0])  # 答えの行と同じく、数えていないファイルがあれば出さない
+
 
 class Answers(unittest.TestCase):
     """ツールの答えの読み取り"""

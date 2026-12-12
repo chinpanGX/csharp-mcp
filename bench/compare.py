@@ -57,6 +57,8 @@ def merge(files):
         m["kills"] += r.get("kills", 0)
         m["timeouts"] += r.get("timeouts", 0)
         m["complete"] = m["complete"] and r.get("complete", True)
+        if "tool_definition_tokens" not in r["meta"]:  # 答えの行と同じく、数えていないファイルが 1 つでもあれば出さない
+            m["meta"] = {k: v for k, v in m["meta"].items() if k != "tool_definition_tokens"}
     return list(out.values())
 
 
