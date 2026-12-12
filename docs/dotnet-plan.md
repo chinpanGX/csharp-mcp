@@ -78,6 +78,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   調べるのは、SDK 形式か `PackageReference` を使うプロジェクトだけです(`packages.config` のプロジェクトには、もともと `project.assets.json` がない)。
   macOS では、SDK 形式でない csproj は読めない(net472 の BuildHost が要る)ので、読めなかったプロジェクトの名前を `degraded` の理由に入れます。
   restore のあとにパッケージを足し、`project.assets.json` が古いままの状態は、この検出では見つかりません。既知の漏れとして文書に書きます。
+  `IntermediateOutputPath` だけを `MSBuildProjectExtensionsPath`(`project.assets.json` の場所)と別の場所に移した構成では、restore 済みでも `degraded` になります(B1 は `obj/Debug/net8.0/` から 5 階層上までしか探さない)。これも既知の漏れです。
 - SDK がなくて `failed` になったあとに SDK を入れても、読み直しのきっかけはありません。サーバーの起動し直しが要ることを文書に書きます。
 - **BuildHost の注意**: 種類ごとに 1 つの BuildHost を使い回すので、フォルダごとに `global.json` の版が違う構成では、最初のプロジェクトの SDK が全体に使われます。文書に書きます。
   macOS で GUI から起動した MCP クライアントは PATH に `dotnet` がないことがあります。BuildHost の起動に PATH を使うかを実装で確かめ、使うなら失敗の理由に「`dotnet` が見つからない」を出し、文書に書きます。
@@ -85,12 +86,14 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 - **文字コード**: `MSBuildWorkspace` が読んだ本文と、ワーカーがあとで読み直す本文(ファイルの変更)の読み方をそろえます。
   規則を自前で書かず、`MSBuildWorkspace` が読むのと同じ公開の `FileTextLoader(path, defaultEncoding: null)` で読み直します
   (ワーカーは `InvariantGlobalization=true` なので、自前でカルチャから既定のコードページを取るとずれるおそれがある)。Unity の読み方(UTF-8 に固定)は変えません。
+  csproj で `<CodePage>` を指定したプロジェクトは、`MSBuildWorkspace` がその文字コードで読みますが、読み直しは `defaultEncoding: null` なので、BOM も UTF-8 でもないファイルでは読み方が変わります。既知の漏れとして文書に書きます。
   OS の既定のコードページは OS や言語の設定で変わる(日本語の Windows は 932、英語の Windows は 1252)ので、同じリポジトリでも PC によって読み方が変わります。文書に書きます。
   macOS で既定の読み方が Latin-1 になると、Shift_JIS の 2 バイト目の 0x85 が改行(NEL)として扱われ、行番号が Rust とずれるおそれがあります。macOS で 1 回確かめます。
 - **位置**: Rust は UTF-8 として正しくないバイトを 1 バイトずつ数えるので、Shift_JIS のファイルでは Rust の列とワーカーの列がずれます。
   .NET では、Rust が `findReferences` に行と列のほかに、ファイル先頭からのバイト位置も入れ、ワーカーはバイト位置を使います。
   ワーカーは生のバイトの先頭からそこまでを、上と同じ読み方(BOM は飛ばす)で文字に直し、位置を決めます。
   Unity では今のまま(行と列)です。
+  **結果の列も同じ理由でずれます**(ワーカーの列は自分が読んだ本文の UTF-16 の数で、Rust はバイトで数える)。C2 までに、ワーカーが結果にもバイト位置を入れるか、Rust が直すかを決めます。
 
 ### 複数のターゲット
 
@@ -140,8 +143,11 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 
 ### Rust 側との約束
 
-- `initialize` に `kind`(`unity` / `dotnet`)と、.NET では入口のパスを足します。`kind` がない `initialize` は Unity として扱います。
-- ワーカーは `initialize` の結果に、対応する種類の一覧を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
+- `initialize` に `kind`(`unity` / `dotnet`)と、.NET では入口のパスの配列 `entries` を足します。`kind` がない `initialize` は Unity として扱います。
+  `entries` はソリューション 1 つ、または csproj のいくつか(上の「入口」の 3)です。ソリューションをほかと一緒に渡すと `InvalidParams` です。
+  例: `{"root":"/path/to/repo","kind":"dotnet","entries":["App.slnx"]}`
+- `findReferences` には、.NET では `byteOffset`(ファイル先頭からのバイト位置)も入れます。あればワーカーは行と列ではなくこちらを使います(上の「位置」)。
+- ワーカーは `initialize` の結果に、対応する種類の一覧 `kinds`(`["unity","dotnet"]`)を入れます。合わなければ(新しいサーバーと古いワーカー)、Rust は読み込みを失敗させ、理由を知らせます。
 - .NET では、読み込みが終わるたびに、新しい通知 `projects` を送ります。中身は、プロジェクトごとの名前、ターゲットの順番、csproj のパス、シンボル、文書のパス、`project.assets.json` のパスです。
   大きなソリューションでは数 MB になりえます。読み直しのたびに全体を送り直します(差分にはしない)。Unity では送りません。
 
@@ -182,6 +188,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 - **fixture**: `tests/fixtures/DotnetProbeProject`。テストは fixture を一時フォルダに複製し、複製した先で `dotnet restore` してから使います
   (design-time build が `obj/` を書くので並列のテストが書き合わないように。`project.assets.json` には絶対パスが入るので、別の場所で restore したものは使わない)。
   パッケージを使わず、8.0 と 10.0 のパックが入っていれば、restore にネットワークは要りません。
+  .NET 8 の SDK やパックがない開発機では、最初の restore で nuget.org から `Microsoft.NETCore.App.Ref` 8.0 を取りに行きます(2 回目からは NuGet のキャッシュを使う)。
   fixture の `bin/` と `obj/` は `.gitignore` に入れます(ダミーの .cs を置く `bin/`、`obj/` は、テストが複製先に作る)。`.slnx`(と同じ名前の `.sln`)、プロジェクト 3 つ。
   - `Lib`(`net8.0;net10.0`、`#if NET10_0_OR_GREATER`、`Directory.Build.props` の define、`ImplicitUsings`、`Base`)
   - `App`(`net10.0`、`Lib` を参照、`Derived : Base`)
@@ -199,6 +206,7 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
   - restore していない(fixture を `obj/` なしで一時フォルダに複製)と `degraded` と理由が出ること
   - SDK がない(存在しない版を `rollForward: disable` で固定した `global.json`)と `failed` と理由が出ること
   - ワーカーを読み込みの途中で止めたとき、BuildHost のプロセスが残らないこと。残るなら、Windows は Job Object、macOS はプロセスグループで、まとめて止めるようにする
+    (B1 で Windows で確かめた: 途中で止めても BuildHost は残らず、読み込みが終われば BuildHost は自分で終わる。macOS は未確認)
   - Shift_JIS のファイルで、バイト位置からの起点と、ファイルの変更のあとの本文が正しいこと
   - restore していない検出(`project.assets.json` がない、参照 DLL が 0 個)
   - ルートの外のプロジェクトへの参照の件数、生成ファイルの除外の件数
@@ -234,6 +242,8 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | C1 | Rust: 種類の判定、入口、除外の名前、検索するフォルダと並び順、書き込める場所、`--no-semantic`、`#if` のシンボルの推測と `[WARN:SYMBOLS_GUESSED]`。**この PR では .NET のときワーカーを起動しない**(第1層だけで正しく動く状態にする) |
 | C2 | Rust: `initialize` の `kind`、監視、取りこぼしの安全網、`projects` の受け取り、世代、見出し行(`RELOADING` など)、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E |
 | D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
+
+B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。そのため **C2(.NET のワーカーを有効にする)は B3 のあとにマージします**。
 
 ## 決めていないこと
 

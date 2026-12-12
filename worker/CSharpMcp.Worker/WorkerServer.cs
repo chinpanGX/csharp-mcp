@@ -20,7 +20,12 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     readonly SemaphoreSlim _writeLock = new(1, 1);
     readonly WorkspaceHost _host = new();
     readonly CancellationTokenSource _stopping = new();
-    string? _root;
+
+    /// <summary><c>initialize</c> で決めた読み込み方。<c>reload</c> でも同じものを使う。</summary>
+    Func<LoadStatus>? _load;
+
+    /// <summary>このワーカーが読めるプロジェクトの種類。Rust はこれを見て、古いワーカーと組み合わせていないかを確かめる。</summary>
+    static readonly string[] s_kinds = ["unity", "dotnet"];
 
     public async Task RunAsync()
     {
@@ -72,9 +77,9 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         if (method == "reload")
         {
             // csproj や asmdef が変わった（Unity が作り直した）、または監視が取りこぼした。読み直す。
-            if (Volatile.Read(ref _root) is { } root)
+            if (Volatile.Read(ref _load) is { } load)
             {
-                EnqueueLoad(root);
+                EnqueueLoad(load);
             }
             return;
         }
@@ -132,21 +137,46 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         {
             throw new RpcException(RpcException.InvalidParams, $"root does not exist: {root}");
         }
-        Volatile.Write(ref _root, root);
+        var kind = GetString(parameters, "kind") ?? "unity"; // kind のない古い Rust は Unity
+        Func<LoadStatus> load = kind switch
+        {
+            "unity" => () => _host.Load(root),
+            "dotnet" => DotnetLoad(root, parameters),
+            _ => throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use {string.Join(" or ", s_kinds)})"),
+        };
+        Volatile.Write(ref _load, load);
         // 読み込みは裏で進める（初回コンパイルは数秒かかる）。状態は status 通知で知らせる。
         // 読み込みも変更と同じ列に並べる（読み込み中に届いた filesChanged や reload は、その後に行う）。
-        EnqueueLoad(root);
-        return new { version = Version };
+        EnqueueLoad(load);
+        return new { version = Version, kinds = s_kinds };
     }
 
-    void EnqueueLoad(string root) =>
+    /// <summary>入口は Rust が決める。ソリューションなら 1 つだけ、そうでなければ csproj のいくつか。</summary>
+    Func<LoadStatus> DotnetLoad(string root, JsonObject parameters)
+    {
+        var entries = (parameters["entries"] as JsonArray ?? [])
+            .Select(e => e is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+            .ToList();
+        if (entries.Count == 0 || entries.Any(e => string.IsNullOrEmpty(e)))
+        {
+            throw new RpcException(RpcException.InvalidParams, "entries must be a non-empty array of paths for kind dotnet");
+        }
+        if (entries.Count > 1 && entries.Any(e => DotnetLoader.IsSolution(e!)))
+        {
+            throw new RpcException(RpcException.InvalidParams, "a solution must be the only entry");
+        }
+        var paths = entries.Select(e => e!).ToList();
+        return () => _host.LoadDotnet(root, paths);
+    }
+
+    void EnqueueLoad(Func<LoadStatus> load) =>
         _host.Enqueue(() =>
         {
             WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, [])).GetAwaiter().GetResult();
             LoadStatus status;
             try
             {
-                status = _host.Load(root);
+                status = load();
             }
             catch (Exception e)
             {
@@ -163,7 +193,9 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         var line = GetInt(parameters, "line");
         var column = GetInt(parameters, "column");
         var kind = GetString(parameters, "kind") ?? "all";
-        return await _host.FindReferencesAsync(path, line, column, kind, _stopping.Token);
+        // .NET では Rust がファイル先頭からのバイト位置も送る（Shift_JIS などで列がずれないように）
+        int? byteOffset = parameters["byteOffset"] is null ? null : GetInt(parameters, "byteOffset");
+        return await _host.FindReferencesAsync(path, line, column, kind, _stopping.Token, byteOffset);
     }
 
     static string? GetString(JsonObject obj, string name) =>

@@ -35,7 +35,8 @@ public sealed class WorkspaceHost
     /// </summary>
     /// <param name="Shape">読んだ csproj の <see cref="ShapeOf"/>。次の読み直しで使えなければ null。</param>
     /// <param name="Status"><see cref="Build"/> の結果。</param>
-    sealed record State(Solution Solution, string Root, string? Shape, LoadStatus Status);
+    /// <param name="Dotnet">.NET のプロジェクト(<see cref="DotnetLoader"/> で読んだもの)なら true。</param>
+    sealed record State(Solution Solution, string Root, string? Shape, LoadStatus Status, bool Dotnet = false);
 
     readonly object _writeGate = new();
     readonly object _changesGate = new();
@@ -89,6 +90,34 @@ public sealed class WorkspaceHost
                 FilesChanged(loose);
             }
             return next.Status;
+        }
+    }
+
+    /// <summary>
+    /// .NET のプロジェクトを入口(ソリューション、または csproj のいくつか)から <c>MSBuildWorkspace</c> で読む。
+    /// 読み直しで失敗したときは、前のワークスペースを使い続ける。
+    /// </summary>
+    public LoadStatus LoadDotnet(string root, IReadOnlyList<string> entries)
+    {
+        lock (_writeGate)
+        {
+            root = Path.GetFullPath(root);
+            var previous = _state;
+            var (solution, status) = DotnetLoader.Load(root, entries);
+            if (solution is null)
+            {
+                return previous is null
+                    ? status
+                    : new LoadStatus(
+                        "degraded",
+                        previous.Solution.ProjectIds.Count,
+                        CountDocuments(previous.Solution),
+                        0,
+                        [$"reload failed ({status.Message}); still using the previous projects"]);
+            }
+            Volatile.Write(ref _state, new State(solution, root, null, status, Dotnet: true));
+            _looseFiles.Clear();
+            return status;
         }
     }
 
@@ -311,7 +340,7 @@ public sealed class WorkspaceHost
         return new State(solution, root, shape, status);
     }
 
-    static IReadOnlyList<string> Limit(List<string> warnings)
+    internal static IReadOnlyList<string> Limit(List<string> warnings)
     {
         if (warnings.Count <= MaxWarnings)
         {
@@ -373,13 +402,14 @@ public sealed class WorkspaceHost
                 return;
             }
             var solution = state.Solution;
+            Func<string, SourceText> read = state.Dotnet ? DotnetLoader.ReadText : ReadText;
             var changed = ExpandDirectories(solution, state.Root, relativePaths).ToList();
             var texts = ReadInParallel(
-                changed.Select(rel => FullPath(state.Root, rel)).Where(f => IsSource(f) && File.Exists(f)), ReadText, StringComparer.Ordinal);
+                changed.Select(rel => FullPath(state.Root, rel)).Where(f => IsSource(f) && File.Exists(f)), read, StringComparer.Ordinal);
             foreach (var rel in changed)
             {
                 var full = FullPath(state.Root, rel);
-                SourceText Text() => texts.TryGetValue(full, out var text) ? text.Value : ReadText(full);
+                SourceText Text() => texts.TryGetValue(full, out var text) ? text.Value : read(full);
                 var existing = FindDocuments(solution, full).Select(d => d.Id).ToList();
                 var exists = File.Exists(full);
                 try
@@ -390,7 +420,8 @@ public sealed class WorkspaceHost
                             ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, Text()))
                             : solution.RemoveDocuments([.. existing]);
                     }
-                    else if (exists && IsSource(full))
+                    // shortcut: .NET の新しいファイルはまだ入れない(csproj の既定の取り込みを見て入れるのは、次の段階)
+                    else if (exists && IsSource(full) && !state.Dotnet)
                     {
                         var project = ProjectForNewFile(solution, state.Root, full);
                         if (project is not null)
@@ -404,8 +435,9 @@ public sealed class WorkspaceHost
                         _looseFiles.Remove(rel);
                     }
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
+                    // InvalidDataException: FileTextLoader（.NET）が大きすぎるファイルで投げる
                     Console.Error.WriteLine($"csharp-mcp-worker: failed to read {rel}: {e.Message}");
                 }
             }
@@ -570,7 +602,8 @@ public sealed class WorkspaceHost
         return rel.Replace('\\', '/');
     }
 
-    public async Task<FindReferencesResult> FindReferencesAsync(string path, int line, int column, string kind, CancellationToken ct)
+    public async Task<FindReferencesResult> FindReferencesAsync(
+        string path, int line, int column, string kind, CancellationToken ct, int? byteOffset = null)
     {
         Task changes;
         lock (_changesGate)
@@ -580,6 +613,40 @@ public sealed class WorkspaceHost
         await changes.WaitAsync(ct);
         var state = Volatile.Read(ref _state)
             ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
+        if (byteOffset is { } offset)
+        {
+            (line, column) = await PositionOfByteOffsetAsync(state, path, offset, ct);
+        }
         return await ReferenceFinder.FindAsync(state.Root, state.Solution, path, line, column, kind, ct);
+    }
+
+    /// <summary>
+    /// ファイル先頭からのバイト位置を、行と列(1 始まり、列は UTF-16)に直す。
+    /// Rust は UTF-8 として正しくないバイトを 1 バイトずつ数えるので、Shift_JIS などのファイルでは列が合わない。
+    /// ドキュメントを読んだのと同じ文字コードで、先頭からそこまでのバイトを文字に直す(BOM は飛ばす)。
+    /// </summary>
+    static async Task<(int Line, int Column)> PositionOfByteOffsetAsync(State state, string path, int offset, CancellationToken ct)
+    {
+        var full = FullPath(state.Root, path);
+        var document = FindDocuments(state.Solution, full).FirstOrDefault()
+            ?? throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
+        var text = await document.GetTextAsync(ct);
+        var bytes = await File.ReadAllBytesAsync(full, ct);
+        if (offset < 0 || offset > bytes.Length)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is out of range (0-{bytes.Length})");
+        }
+        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。文字の途中を指されたときに例外を出さないよう、置き換えで数える
+        var encoding = Encoding.GetEncoding(
+            (text.Encoding ?? Encoding.UTF8).CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback);
+        var preamble = (text.Encoding ?? Encoding.UTF8).GetPreamble();
+        var skip = bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
+        var position = encoding.GetCharCount(bytes, skip, Math.Max(0, offset - skip));
+        if (position > text.Length)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is past the loaded text of {path}");
+        }
+        var at = text.Lines.GetLinePosition(position);
+        return (at.Line + 1, at.Character + 1);
     }
 }
