@@ -104,8 +104,11 @@ public class DotnetWorkspaceTests(DotnetWorkspaceTests.Restored restored) : ICla
         var result = await host.FindReferencesAsync(DotnetProbe.SjisPath, 1, 1, "all", CancellationToken.None, byteOffset: offset);
 
         Assert.Equal("Name", result.Symbol.Name);
+        // 宣言の列は読み方で変わる(日本語の Windows は cp932 で "表ソ" が 2 文字、ほかは cp1252 などで 4 文字)。ワーカーが読んだ本文で数える
+        var line6 = (await Sjis(host).GetTextAsync()).Lines[5].ToString();
+        var column = line6.IndexOf("Name()", StringComparison.Ordinal) + 1;
         Assert.Equal(
-            [(6, 28, "def"), (8, 28, "call")],
+            [(6, column, "def"), (8, 28, "call")],
             result.References.Select(r => (r.Line, r.Column, r.Kind)).Order().ToArray());
     }
 
