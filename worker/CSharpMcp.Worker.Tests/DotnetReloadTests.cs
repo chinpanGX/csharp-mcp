@@ -9,12 +9,12 @@ public class DotnetReloadTests
     static readonly string[] s_entries = ["App/App.csproj", DotnetProbe.HangPath];
 
     /// <summary>Hang を含めて読み込み、次の読み直しが止まるようにする(go を消す)。</summary>
-    static WorkspaceHost LoadThenArmHang(DotnetProbe p)
+    static WorkspaceHost LoadThenArmHang(DotnetProbe p, string[]? entries = null)
     {
         p.WriteHangingProject();
         p.Write("Hang/go", ""); // 最初の読み込みは止めない
         var host = new WorkspaceHost();
-        Assert.NotEqual("failed", host.LoadDotnet(p.Root, s_entries).State); // Hang は restore していないので degraded
+        Assert.NotEqual("failed", host.LoadDotnet(p.Root, entries ?? s_entries).State); // Hang は restore していないので degraded
         File.Delete(p.Full("Hang/go"));
         File.Delete(p.Full("Hang/hung"));
         return host;
@@ -66,6 +66,29 @@ public class DotnetReloadTests
         var after = await FindRun(host);
         Assert.Equal(3, after.References.Count(r => r.Kind == "call"));
         Assert.Contains(after.References, r => r.Path == "App/Added.cs");
+    }
+
+    [Fact]
+    public async Task FileAddedWhileReloadingDoesNotRestartTheBuildButIsDecidedAfterTheSwap()
+    {
+        using var p = DotnetProbe.Create();
+        string[] entries = ["App/App.csproj", "Tools/Tools.csproj", DotnetProbe.HangPath];
+        var host = LoadThenArmHang(p, entries);
+        var requests = new List<string>();
+        host.ReloadRequested += requests.Add;
+        var reload = host.ReloadDotnetAsync(p.Root, entries, CancellationToken.None);
+        await p.WaitUntilHungAsync();
+
+        // Tools は Compile Remove があるので、ふだんは読み直しを求める。
+        // 組み立て中に求めると、進んでいる組み立てを取り消してやり直すことになる
+        p.Write("Tools/Added.cs", "namespace Tools; public class Added {}");
+        host.FilesChanged(["Tools/Added.cs"]);
+
+        Assert.Empty(requests);
+        p.Write("Hang/go", "");
+        await reload.WaitAsync(TimeSpan.FromSeconds(120));
+        // 組み立ては Added.cs を見る前に glob を評価したかもしれないので、差し替えたあとの当て直しで決める(多くても 1 回)
+        Assert.True(requests.Count <= 1);
     }
 
     [Fact]

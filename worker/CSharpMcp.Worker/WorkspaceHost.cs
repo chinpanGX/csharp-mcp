@@ -66,8 +66,8 @@ public sealed class WorkspaceHost
     /// <summary>受け取ったファイルの変更の通し番号。</summary>
     long _changeCount;
 
-    /// <summary>読み直しの間に受け取ったファイルの変更(通し番号とルートからの相対パス)。差し替えたあとに当て直す。</summary>
-    readonly List<(long Seq, string Path)> _changeLog = [];
+    /// <summary>読み直しの間に受け取ったファイルの変更(ルートからの相対パスと、最後に受け取ったときの通し番号)。差し替えたあとに当て直す。</summary>
+    readonly Dictionary<string, long> _changeLog = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// .NET で、新しいファイルが入るかを MSBuild に聞き直す(読み直す)必要ができたとき。引数は理由。
@@ -137,7 +137,7 @@ public sealed class WorkspaceHost
             root = Path.GetFullPath(root);
             var before = DotnetLayout.TakeSnapshot(root);
             var (solution, status) = DotnetLoader.Load(root, entries, ct);
-            return SwapDotnet(root, solution, status, before, replay: []);
+            return SwapDotnet(root, solution, status, before);
         }
     }
 
@@ -152,6 +152,15 @@ public sealed class WorkspaceHost
     {
         root = Path.GetFullPath(root);
         long since;
+        var ended = false; // _writeGate の中で読み書きする。EndReload をちょうど 1 回にする
+        void End()
+        {
+            if (!ended)
+            {
+                ended = true;
+                EndReload();
+            }
+        }
         lock (_writeGate)
         {
             _reloading++;
@@ -177,13 +186,25 @@ public sealed class WorkspaceHost
                 {
                     lock (_writeGate)
                     {
-                        var replay = _changeLog.Where(c => c.Seq > since).Select(c => c.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                        EndReload();
-                        swapped.TrySetResult(SwapDotnet(root, solution, status, before, replay));
+                        var replay = _changeLog.Where(c => c.Value > since).Select(c => c.Key).ToList();
+                        var result = SwapDotnet(root, solution, status, before);
+                        // 組み立ての間は読み直しを求めなかったので、新しいファイルが入るかはここで決める。
+                        // 読み込めなかったときは当て直さない(変更は前の中身に当たっている。当て直して読み直しを求めると、失敗が続く間繰り返す)
+                        if (solution is not null && replay.Count > 0)
+                        {
+                            FilesChanged(replay, swapping: true);
+                            result = result with { Documents = DotnetLoader.CountFiles(_state!.Solution) };
+                        }
+                        End(); // 当て直しまで済んでから、reloading を外す
+                        swapped.TrySetResult(result);
                     }
                 }
                 catch (Exception e)
                 {
+                    lock (_writeGate)
+                    {
+                        End();
+                    }
                     swapped.TrySetException(e);
                 }
             }, "reload");
@@ -192,7 +213,7 @@ public sealed class WorkspaceHost
         {
             lock (_writeGate)
             {
-                EndReload();
+                End();
             }
             throw;
         }
@@ -204,7 +225,7 @@ public sealed class WorkspaceHost
         {
             lock (_writeGate)
             {
-                EndReload(); // 差し替えの前に取り消された
+                End(); // 差し替えの前に取り消された
             }
             throw;
         }
@@ -220,10 +241,10 @@ public sealed class WorkspaceHost
     }
 
     /// <summary>
-    /// 読み込んだ <paramref name="solution"/> に差し替え、<paramref name="replay"/>(組み立ての間に届いた変更)をディスクから読み直して当てる。
-    /// <paramref name="solution"/> が null(読み込めなかった)なら、前のワークスペースを使い続ける。<see cref="_writeGate"/> の中で呼ぶ。
+    /// 読み込んだ <paramref name="solution"/> に差し替える。null(読み込めなかった)なら、前のワークスペースを使い続ける。
+    /// <see cref="_writeGate"/> の中で呼ぶ。
     /// </summary>
-    LoadStatus SwapDotnet(string root, Solution? solution, LoadStatus status, DotnetLayout.Snapshot before, List<string> replay)
+    LoadStatus SwapDotnet(string root, Solution? solution, LoadStatus status, DotnetLayout.Snapshot before)
     {
         var previous = _state;
         if (solution is null)
@@ -244,11 +265,7 @@ public sealed class WorkspaceHost
         previous?.Background?.Cancel(); // 古い Solution のジェネレーターを動かし続けない
         _looseFiles.Clear();
         _removedDotnetFiles.Clear();
-        if (replay.Count > 0)
-        {
-            FilesChanged(replay);
-        }
-        return status with { Documents = DotnetLoader.CountFiles(_state!.Solution) };
+        return status;
     }
 
     static int CountDocuments(Solution solution) => solution.Projects.Sum(p => p.DocumentIds.Count);
@@ -555,7 +572,10 @@ public sealed class WorkspaceHost
     /// ファイルの変更を反映する（パスはルートからの相対）。
     /// 消えたファイルはプロジェクトから外し、どのプロジェクトにもない新しい .cs は Assembly-CSharp（なければ最初のプロジェクト）に足す。
     /// </summary>
-    public void FilesChanged(IEnumerable<string> relativePaths)
+    public void FilesChanged(IEnumerable<string> relativePaths) => FilesChanged(relativePaths, swapping: false);
+
+    /// <param name="swapping">読み直しの差し替えの中で、組み立ての間の変更を当て直している(その読み直しは、まだ終わっていない)。</param>
+    void FilesChanged(IEnumerable<string> relativePaths, bool swapping)
     {
         string? reload = null;
         lock (_writeGate)
@@ -567,7 +587,10 @@ public sealed class WorkspaceHost
             var solution = state.Solution;
             if (_reloading > 0)
             {
-                _changeLog.AddRange(relativePaths.Select(rel => (++_changeCount, rel)));
+                foreach (var rel in relativePaths)
+                {
+                    _changeLog[rel] = ++_changeCount;
+                }
             }
             Func<string, SourceText> read = state.Dotnet ? DotnetLoader.ReadText : ReadText;
             var changed = ExpandDirectories(solution, state.Root, relativePaths).ToList();
@@ -639,10 +662,15 @@ public sealed class WorkspaceHost
                 }
             }
             Volatile.Write(ref _state, state with { Solution = solution });
+            if (_reloading - (swapping ? 1 : 0) > 0)
+            {
+                // 組み立て中の読み直しを取り消してやり直さない。入るかは、差し替えたあとの当て直しで決める
+                reload = null;
+            }
         }
         if (reload is not null)
         {
-            ReloadRequested?.Invoke(reload); // ロックの外で呼ぶ
+            ReloadRequested?.Invoke(reload); // ロックの外で呼ぶ(当て直しのときは、差し替えのロックの中)
         }
     }
 
@@ -812,6 +840,8 @@ public sealed class WorkspaceHost
             changes = _changes;
         }
         await changes.WaitAsync(ct);
+        // 中身より先に読む。差し替えは中身を書いてから reloading を外すので、外れていれば新しい中身が見える
+        var reloading = Volatile.Read(ref _reloading) > 0;
         var state = Volatile.Read(ref _state)
             ?? throw new RpcException(RpcException.NotReady, "the workspace is not loaded yet");
         if (byteOffset is { } offset)
@@ -830,7 +860,7 @@ public sealed class WorkspaceHost
         {
             NotSearched = notSearched.Any() ? [.. notSearched] : null,
             // 読み直しの組み立て中は、前の中身で答えている(古いかもしれない)
-            Reloading = Volatile.Read(ref _reloading) > 0 ? true : null,
+            Reloading = reloading ? true : null,
         };
     }
 

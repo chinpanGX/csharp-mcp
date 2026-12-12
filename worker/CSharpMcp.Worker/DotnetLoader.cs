@@ -170,8 +170,10 @@ internal static class DotnetLoader
         foreach (var group in solution.Projects.GroupBy(p => p.FilePath ?? p.Name, StringComparer.OrdinalIgnoreCase))
         {
             var written = group.First().FilePath is { } csproj ? ReadTargetFrameworks(csproj) : [];
+            // ターゲットが 1 つの csproj は名前を分けない(Tool(old).csproj の "old" をターゲットと取り違えない)
+            var several = group.Count() > 1;
             var targets = group
-                .Select(p => (Project: p, Target: TargetOf(p.Name)))
+                .Select(p => (Project: p, Target: several ? TargetOf(p.Name) : null))
                 .OrderBy(x => x.Target is null ? -1 : written.IndexOf(x.Target) is var i and >= 0 ? i : int.MaxValue)
                 .ThenBy(x => x.Target, StringComparer.Ordinal)
                 .ToList();
