@@ -58,10 +58,11 @@ claude mcp add csharp-mcp -- /Users/you/.cargo/bin/csharp-mcp
 | `C# worker exited: ...` | ワーカーが途中で終了しました。`--worker` に `.dll` を指定していないか、.NET 10 のランタイムが入っているか（`dotnet --list-runtimes`）を確かめ、MCP サーバーを起動し直します |
 | `semantic layer is still loading` | 読み込み中です。少し待って呼び直すか、`wait_for_ready_ms` を大きくします（最大 30000） |
 | `semantic layer failed to load: no .csproj found ...` | Unity で **Preferences > External Tools > Regenerate project files** を実行してから、MCP サーバーを起動し直します |
+| `semantic layer failed to load: ...`（上以外） | ログに出ているワーカーのエラーを確かめ、MCP サーバーを起動し直します |
 | `semantic layer cannot answer: ...` | そのファイルがワーカーの読み込んだプロジェクトにない（Unity が csproj に入れないパッケージなど）か、その位置にシンボルが見つかりません。近似の結果を使ってください |
 | `C# worker did not answer in time` | ワーカーが 30 秒以内に答えませんでした。呼び直しても同じなら、近似の結果を使ってください |
 
-ワーカーの状態は、ログの `worker state:` の行でも分かります（`Ready`、`Degraded`、`Failed`）。ワーカーが見つからないときは `no C# worker found; semantic tools are disabled` と出ます。
+ワーカーの状態は、ログの `worker state:` の行でも分かります（`Loading`、`Ready`、`Degraded`、`Failed`、`Exited`）。ワーカーが見つからないときは `no C# worker found; semantic tools are disabled`、`--worker` などで指定したパスから起動できないときは `cannot start worker <パス>: ...; semantic tools are disabled` と出ます。
 
 ### edit_symbol が拒否される
 

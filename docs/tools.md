@@ -165,12 +165,12 @@ OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerControlle
 - 書き込みは 1 つずつ行います。同じフォルダの一時ファイルに書いてから、元のファイルと置き換えます
 - `int a, b;` のように 1 つの宣言に複数の名前がある場合、他の名前が消えてしまう削除や置き換えは拒否します
 
-構文チェックは tree-sitter による構文だけです。型の間違いや存在しないメソッドの呼び出しは検出しません（Phase 2 の `get_diagnostics` で扱います）。
+構文チェックは tree-sitter による構文だけです。型の間違いや存在しないメソッドの呼び出しは検出しません（今後追加する `get_diagnostics` で扱います）。
 
 ## find_references
 
 シンボルへの参照を、Roslyn（第2層の C# ワーカー）でプロジェクト全体から探します。
-ワーカーの用意は [Phase 2 の計画](phase2-plan.md#ワーカーの置き場所) を参照してください（Phase 2 で開発中）。
+ワーカーの入れ方は [インストールと登録](getting-started.md#ワーカーを入れるfind_references-を使うとき) を参照してください。
 
 | 引数 | 既定 | 内容 |
 | :--- | :--- | :--- |

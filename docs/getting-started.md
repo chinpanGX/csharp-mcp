@@ -68,12 +68,16 @@ claude mcp add --scope project csharp-mcp -- csharp-mcp
 
 登録できたかは `claude mcp list` で確かめられます。Claude Code の中では `/mcp` で状態を見られます。
 
+### 他の MCP クライアント
+
+標準入出力（stdio）で動く普通の MCP サーバーです。クライアントの設定に、コマンド `csharp-mcp` と必要な引数（`--root` など）を書いてください。
+
 ## ワーカーを入れる（find_references を使うとき）
 
 `find_references` は、C#（Roslyn）のワーカー `csharp-mcp-worker` が答えます。ワーカーは `cargo install` では入りません。
 ワーカーがないと、`find_references` は `[STATUS:LOADING_FALLBACK]` を付けて、識別子の一致による近似を返します。ほかのツールは、ワーカーなしで使えます。
 
-ワーカーのビルドと実行には .NET 10 SDK が要ります（[ダウンロード](https://dotnet.microsoft.com/download)）。
+ワーカーのビルドには .NET 10 SDK が、実行には .NET 10 のランタイムが要ります（ランタイムは SDK に入っています。[ダウンロード](https://dotnet.microsoft.com/download)）。
 
 ```sh
 git clone https://github.com/chinpanGX/csharp-mcp
@@ -88,11 +92,14 @@ dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
 すでに登録してあるときは、`claude mcp remove csharp-mcp` で消してから登録し直します。
 
 ```sh
+cd /path/to/YourUnityProject
 # macOS
 claude mcp add csharp-mcp -- csharp-mcp --worker /path/to/csharp-mcp/target/worker/csharp-mcp-worker
 # Windows
-claude mcp add csharp-mcp -- csharp-mcp --worker C:\path\to\csharp-mcp\target\worker\csharp-mcp-worker.exe
+claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/worker/csharp-mcp-worker.exe
 ```
+
+`--scope project` で `.mcp.json` を共有するときは、人によってパスが違うので、`--worker` を書かずに、各自が環境変数 `CSHARP_MCP_WORKER` に実行ファイルのパスを入れてください。
 
 サーバーは、ワーカーを次の順に探します。
 
@@ -103,13 +110,9 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:\path\to\csharp-mcp\target\wo
 ワーカーは、Unity が生成した `.csproj` を読みます。`.csproj` がないときは、Unity で **Preferences > External Tools > Regenerate project files** を実行してください。
 
 動いているかは、`find_references` の答えで確かめられます。答えの先頭に並ぶ `[...]` の行に `[STATUS:LOADING_FALLBACK]` がなければ、ワーカーが答えています。
-起動した直後は読み込み中なので、読み込みが終わるまでは近似になります（大きなプロジェクトでは数十秒かかることがあります）。付いたままのときは、[トラブルシューティング](unity.md#find_references-に-statusloading_fallback-が付く) を見てください。
+起動した直後は読み込み中なので、読み込みが終わるまでは近似になります。付いたままのときは、[トラブルシューティング](unity.md#find_references-に-statusloading_fallback-が付く) を見てください。
 
-ワーカーを更新するときは、`git pull` してから同じ `dotnet publish` を実行し、MCP サーバーを起動し直します。
-
-### 他の MCP クライアント
-
-標準入出力（stdio）で動く普通の MCP サーバーです。クライアントの設定に、コマンド `csharp-mcp` と必要な引数（`--root` など）を書いてください。
+ワーカーを更新するときは、MCP サーバー（Claude Code）を終了してから、`git pull` と同じ `dotnet publish` を実行し、起動し直します。
 
 ## コマンドラインオプション
 
