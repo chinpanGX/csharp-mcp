@@ -32,6 +32,9 @@ sealed class DotnetProbe : IDisposable
 
     public static DotnetProbe Create(bool restore = true) => new(restore);
 
+    /// <summary>複製した先で <c>dotnet restore</c> する(テストで足したプロジェクトなど)。</summary>
+    public void Restore(string relativePath) => Dotnet("restore", relativePath);
+
     public string Full(string relativePath) => Path.Combine(Root, relativePath);
 
     public const string HangPath = "Hang/Hang.csproj";
