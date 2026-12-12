@@ -39,7 +39,8 @@ Unity のプロジェクト(ルートに `Assets/` と `ProjectSettings/ProjectV
 - 見ないフォルダは、どの深さの `bin/`、`obj/`、`node_modules/` と、`.` で始まる名前のフォルダです(Unity 用の `Library/`、`Temp/` などは見ます)
 - 結果はパスの順に並べます(`Assets/` を先にしない)
 - 書き込める場所の既定はルート全体です。見ないフォルダの中は、どの深さでも書き込めません
-- 第2層(`find_references`)はまだ使えません。`[STATUS:LOADING_FALLBACK]` で近似します
+- 第2層(`find_references`)のワーカーは、プロジェクトを `MSBuildWorkspace` で読みます(design-time build。リポジトリの MSBuild のコードが動きます。[注意](getting-started.md#net-のプロジェクトで使うとき))
+- `find_references` の前に、ルートを歩いてファイルの監視の取りこぼしを確かめ、変わったファイルをワーカーに送ります
 
 ---
 

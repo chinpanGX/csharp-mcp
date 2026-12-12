@@ -257,6 +257,7 @@ impl Server {
         {
             let display = self.ctx.guard.display(&abs);
             w.notify("filesChanged", serde_json::json!({ "paths": [display] }));
+            self.ctx.refresh_baseline([abs]);
         }
         Ok(self.with_startup_notes(out))
     }

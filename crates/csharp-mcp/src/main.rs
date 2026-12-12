@@ -124,17 +124,22 @@ async fn main() -> ExitCode {
         eprintln!("csharp-mcp: warning: {w}");
     }
 
+    let entries: Vec<String> = workspace.entries.iter().map(|e| guard.display(e)).collect();
+    let unity = workspace.is_unity;
+    let mut ctx = Context::new(guard, workspace);
     let worker = if opts.no_semantic {
         eprintln!("csharp-mcp: --no-semantic: semantic tools are disabled");
         None
-    } else if !workspace.is_unity {
-        // .NET のワーカーは C2 で有効にする(docs/dotnet-plan.md)。それまでは構文の層だけで答える
-        eprintln!("csharp-mcp: semantic tools are not available for .NET projects yet");
-        None
+    } else if unity {
+        start_worker(&opts, ctx.guard.root(), None)
     } else {
-        start_worker(&opts, guard.root(), None)
+        eprintln!(
+            "csharp-mcp: note: the C# worker runs MSBuild design-time builds, which execute code from this repository's project files (like opening it in an IDE); use --no-semantic to disable"
+        );
+        // 外されたファイルと取りこぼしの安全網の基準は、initialize を送る前に取る
+        ctx.mark_load_start();
+        start_worker(&opts, ctx.guard.root(), Some(entries))
     };
-    let mut ctx = Context::new(guard, workspace);
     ctx.worker = worker.clone();
     let server = server::Server::new(ctx);
     // ワーカーがあるときだけファイルを監視する（第1層のキャッシュは検索のたびに更新日時で確かめる）。
@@ -155,10 +160,6 @@ async fn main() -> ExitCode {
     let ctx = server.context();
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
-        if !ctx.workspace().is_unity {
-            // 外されたファイルを見分ける基準。C2b でワーカーを起動するときは、initialize を送る前に取る
-            ctx.mark_load_start();
-        }
         let n = search::warm_up(&ctx);
         eprintln!(
             "csharp-mcp: indexed {n} files in {} ms",

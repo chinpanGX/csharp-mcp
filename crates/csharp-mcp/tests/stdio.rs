@@ -149,9 +149,10 @@ fn initialize_list_and_call_tools() {
     child.wait().unwrap();
 }
 
-/// .NET のルート(Unity でない): ワーカーを起動せず、入口の決め方を find_references には毎回、ほかには最初だけ知らせる。
+/// .NET のルート(Unity でない): リポジトリのコードが動くことを知らせてワーカーを起動し、
+/// 入口の決め方を find_references には毎回、ほかには最初だけ知らせる。
 #[test]
-fn dotnet_root_runs_without_a_worker_and_reports_how_the_entry_was_chosen() {
+fn dotnet_root_warns_that_msbuild_runs_and_reports_how_the_entry_was_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let write = |rel: &str, text: &str| {
         let p = dir.path().join(rel);
@@ -241,8 +242,8 @@ fn dotnet_root_runs_without_a_worker_and_reports_how_the_entry_was_chosen() {
     std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
     assert!(stderr.contains("csharp-mcp: entry: A.slnx"), "{stderr}");
     assert!(
-        stderr.contains("not available for .NET projects yet"),
+        stderr.contains("execute code from this repository's project files"),
         "{stderr}"
     );
-    assert!(!stderr.contains("cannot start worker"), "{stderr}");
+    assert!(stderr.contains("cannot start worker"), "{stderr}");
 }
