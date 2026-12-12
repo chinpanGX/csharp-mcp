@@ -922,6 +922,9 @@ namespace Game
         let d = tempfile::tempdir().unwrap();
         fs::create_dir_all(d.path().join("Assets")).unwrap();
         fs::create_dir_all(d.path().join("Library")).unwrap();
+        // Unity のプロジェクトにする
+        fs::create_dir_all(d.path().join("ProjectSettings")).unwrap();
+        fs::write(d.path().join("ProjectSettings/ProjectVersion.txt"), "").unwrap();
         for (p, s) in files {
             let full = d.path().join(p);
             fs::create_dir_all(full.parent().unwrap()).unwrap();

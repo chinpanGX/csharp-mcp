@@ -60,6 +60,9 @@ Unity プロジェクトに加えて、ふつうの .NET のプロジェクト(S
 | `[NOTE:UNITY_IMPLICIT_REF]` | 出す | 出さない |
 
 除外の名前は、`tools.rs` の `collect_files`、`watch.rs` の `classify`、`workspace.rs` の csproj の探索、`paths.rs` の `ALWAYS_DENIED` の 4 か所で、種類ごとの一覧を使うようにします。
+`watch.rs` は、ワーカーがあるときだけ動くので、.NET でワーカーを有効にする C2 で変えます。.NET の csproj の探索は `dotnet.rs` にあります。
+.NET のルートの中にある Unity のプロジェクト(`Assets/` と `ProjectSettings/ProjectVersion.txt` があるフォルダ)の下では、検索にも Unity の除外(`Library/`、`Temp/` など)を当てます(C1)。
+ツールの説明(`server.rs`、AI が読む)は Unity 向けの書き方のままです。D で .NET の違いも書きます。
 
 ## 入口(.NET)
 
@@ -71,7 +74,8 @@ Rust が次の順で決めます。
 
 Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読みます(構文の層の推測に使う)。
 全 csproj に落ちたとき、中にある Unity のプロジェクト(`Assets/` と `ProjectSettings/` を持つフォルダ)の csproj は読み込みから外し、警告を出します。
-2 と 3 の見出し行は、`find_references` の応答には毎回、ほかの応答には最初の 1 回だけ付けます。
+2 と 3 の見出し行は、`find_references` の応答には毎回、ほかの応答には最初の 1 回だけ付けます(C1 で `[WARN:SOLUTION_CHOSEN]` と `[NOTE:NO_SOLUTION]` に決めた)。
+2 で探すのは `.sln` と `.slnx` だけです。`.slnf` はソリューションの絞り込みなので、`--solution` で指定したときだけ使います(C1 で決定)。
 
 ## ワーカー(.NET)
 
@@ -202,6 +206,11 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 - **推測の段階**: ワーカーから `projects` が届くまでは、SDK 形式の csproj から推測します(`TargetFramework(s)` から `NET8_0` などを作り、`DefineConstants`、`DEBUG`、`TRACE` を足す)。
   ファイルとプロジェクトの対応は、csproj のフォルダの下の .cs をそのプロジェクトのものとします。`Directory.Build.props` や条件は見ないので、外れることがあります。
   その間は、`#if` を評価したファイルを含む応答のたびに、見出し行 `[WARN:SYMBOLS_GUESSED]` を付けます(`docs/tools.md` に足す)。
+  付けるのは、`#if` のあるファイルの宣言を返す `get_outline`、`get_symbol_body`、`search_symbols` です。`search_pattern` は本文をそのまま照合するので付けません(C1)。
+  どの csproj のフォルダにも入らないファイルは、推測の段階でもシンボルなしで評価します(`SYMBOLS_GUESSED` の `note` に書く)。`[NOTE:NOT_IN_PROJECT]` は C2 で足します。
+  SDK 形式でない csproj(`TargetFrameworkVersion`)からは、ターゲットのシンボルを作りません(暗黙のシンボルは Microsoft.NET.Sdk のターゲットが作るもので、古い形式では立たない)。
+  ソリューションの名前順は、拡張子を除いた名前を大文字小文字を区別せずに比べます。
+  ターゲットのシンボル(`NET8_0`、`NET5_0_OR_GREATER` など)は SDK の規則で作ります。OS 付きのターゲット(`net8.0-windows`)は OS の名前(`WINDOWS`)だけを立て、版のシンボルは作りません。
   推測の段階で返したアンカーが、`projects` のあとに変わることがあります(`ANCHOR_NOT_FOUND`)。その旨も文書に書きます。
 - **確定後**: `projects` のシンボルを使います。ターゲットが複数のファイルは、`TargetFrameworks` の順で最初のターゲットのシンボルで評価し、`[NOTE:FIRST_TARGET target=net8.0]` を付けます。
 - **`projects` にないファイル**: まず推測の段階と同じフォルダの規則(csproj のフォルダの下ならそのプロジェクト)を当てます(ワーカーが暫定で入れた新しいファイルを、Rust は次の `projects` まで知らないため)。

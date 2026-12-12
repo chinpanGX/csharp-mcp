@@ -45,6 +45,7 @@ pub struct PathGuard {
     root: PathBuf,
     write_roots: Vec<PathBuf>,
     read_only: bool,
+    dotnet: bool,
 }
 
 impl PathGuard {
@@ -62,7 +63,15 @@ impl PathGuard {
             root,
             write_roots,
             read_only,
+            dotnet: false,
         })
+    }
+
+    /// .NET の規則にする: 除外するフォルダ(bin、obj、node_modules、`.` で始まる名前)は、どの深さでも書き込めない。
+    /// Unity のルート直下の規則(`ALWAYS_DENIED`)は使わない。
+    pub fn dotnet(mut self) -> Self {
+        self.dotnet = true;
+        self
     }
 
     pub fn root(&self) -> &Path {
@@ -98,9 +107,20 @@ impl PathGuard {
         let abs = self.resolve_read(input)?;
         let real = real_path(&abs).unwrap_or_else(|| abs.clone());
         for candidate in [&abs, &real] {
-            let denied = ALWAYS_DENIED
-                .iter()
-                .any(|d| is_within(candidate, &self.root.join(d)));
+            let denied = if self.dotnet {
+                // ファイル名を除いた、ルートからのフォルダの名前
+                strip_prefix_ci(candidate, &self.root).is_some_and(|rel| {
+                    rel.parent().is_some_and(|dirs| {
+                        dirs.components().any(|c| {
+                            crate::dotnet::is_excluded_dir(&c.as_os_str().to_string_lossy())
+                        })
+                    })
+                })
+            } else {
+                ALWAYS_DENIED
+                    .iter()
+                    .any(|d| is_within(candidate, &self.root.join(d)))
+            };
             let allowed = self.write_roots.iter().any(|w| is_within(candidate, w));
             if denied || !allowed {
                 return Err(PathError::NotWritable(input.to_string()));
@@ -227,6 +247,34 @@ mod tests {
             g.resolve_read("Assets/../../outside.cs"),
             Err(PathError::OutsideRoot(_))
         ));
+    }
+
+    #[test]
+    fn dotnet_writes_anywhere_except_excluded_folders_at_any_depth() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("src/App/obj")).unwrap();
+        let g = PathGuard::new(d.path(), &[PathBuf::from(".")], false)
+            .unwrap()
+            .dotnet();
+        assert!(g.resolve_write("src/App/Program.cs").is_ok());
+        assert!(g.resolve_write("Library/Thing.cs").is_ok()); // Unity 用の名前は .NET では拒否しない
+        for denied in [
+            "src/App/obj/Gen.cs",
+            "src/App/bin/Debug/X.cs",
+            "obj/A.cs",
+            "web/node_modules/x/A.cs",
+            ".git/A.cs",
+            "src/.hidden/A.cs",
+        ] {
+            assert!(
+                matches!(g.resolve_write(denied), Err(PathError::NotWritable(_))),
+                "{denied}"
+            );
+        }
+        // Unity の規則はルート直下だけ
+        let unity = PathGuard::new(d.path(), &[PathBuf::from(".")], false).unwrap();
+        assert!(unity.resolve_write("src/App/obj/Gen.cs").is_ok());
+        assert!(unity.resolve_write("obj/A.cs").is_err());
     }
 
     #[test]

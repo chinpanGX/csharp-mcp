@@ -114,13 +114,14 @@ impl FileCache {
     }
 }
 
-/// 検索対象のファイル（名前順）。ルート以下と `Library/PackageCache` 以下。
+/// 検索対象のファイル（名前順）。ルート以下と、Unity では `Library/PackageCache` 以下。
 fn walk(ctx: &Context, accept: &dyn Fn(&str) -> bool) -> Vec<FileEntry> {
+    let unity = ctx.workspace.is_unity;
     let mut files = Vec::new();
-    collect_files(ctx.guard.root(), accept, &mut files);
+    collect_files(ctx.guard.root(), unity, accept, &mut files);
     let cache = ctx.guard.root().join(PACKAGE_CACHE);
-    if cache.is_dir() {
-        collect_files(&cache, accept, &mut files);
+    if unity && cache.is_dir() {
+        collect_files(&cache, unity, accept, &mut files);
     }
     files
 }
@@ -227,16 +228,15 @@ fn filter_by_glob(
     Ok(())
 }
 
-/// 並べ替えのキー: `Assets/` → `Packages/` → `Library/PackageCache/` → その他、次にパス（大文字小文字を区別しない）。
-pub(crate) fn path_key(display: &str) -> (u8, String) {
-    let rank = if display.starts_with("Assets/") {
-        0
-    } else if display.starts_with("Packages/") {
-        1
-    } else if display.starts_with("Library/PackageCache/") {
-        2
-    } else {
-        3
+/// 並べ替えのキー: Unity は `Assets/` → `Packages/` → `Library/PackageCache/` → その他、次にパス（大文字小文字を区別しない）。
+/// .NET はパスの順だけ。
+pub(crate) fn path_key(unity: bool, display: &str) -> (u8, String) {
+    let rank = match () {
+        _ if !unity => 3,
+        _ if display.starts_with("Assets/") => 0,
+        _ if display.starts_with("Packages/") => 1,
+        _ if display.starts_with("Library/PackageCache/") => 2,
+        _ => 3,
     };
     (rank, display.to_lowercase())
 }
@@ -401,7 +401,10 @@ pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> 
         })
         .collect();
     // 並べ替えは小さなキーで行い、出力行は上限内のぶんだけ作る。
-    let keys: Vec<(u8, String)> = entries.iter().map(|e| path_key(&e.display)).collect();
+    let keys: Vec<(u8, String)> = entries
+        .iter()
+        .map(|e| path_key(ctx.workspace.is_unity, &e.display))
+        .collect();
     let mut hits: Vec<(u8, usize, usize)> = Vec::new(); // (スコア, ファイル, シンボル)
     for (fi, entry) in entries.iter().enumerate() {
         for (si, s) in entry.symbols.symbols.iter().enumerate() {
@@ -426,6 +429,7 @@ pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> 
     }
     for &(_, fi, si) in hits.iter().take(limit) {
         let (entry, s) = (&entries[fi], &entries[fi].symbols.symbols[si]);
+        ctx.guessed_symbols_header(&mut res, &entry.symbols);
         res.line(row(&[
             &format!("{}:{}", entry.display, s.start_line),
             &escape(&s.anchor()),
@@ -485,7 +489,7 @@ pub fn search_pattern(ctx: &Context, q: &PatternQuery) -> Result<String, String>
         Some("**/*.cs"),
         &mut res,
     )?;
-    files.sort_by_cached_key(|f| path_key(&ctx.guard.display(&f.path)));
+    files.sort_by_cached_key(|f| path_key(ctx.workspace.is_unity, &ctx.guard.display(&f.path)));
 
     let results = par_map(&files, |f| scan_file(f, &re, context, limit));
 
@@ -714,6 +718,85 @@ namespace Game
     }
 }
 ";
+
+    /// Unity でないルート(.NET)。
+    fn dotnet_ctx(files: &[(&str, &str)]) -> (tempfile::TempDir, Context) {
+        let d = tempfile::tempdir().unwrap();
+        for (p, s) in files {
+            let full = d.path().join(p);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, s).unwrap();
+        }
+        let guard = PathGuard::new(d.path(), &[PathBuf::from(".")], false)
+            .unwrap()
+            .dotnet();
+        let workspace = Workspace::load(guard.root(), None);
+        (d, Context::new(guard, workspace))
+    }
+
+    const NET8: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#;
+
+    #[test]
+    fn dotnet_searches_the_root_in_path_order_without_the_dotnet_excluded_folders() {
+        let (_d, ctx) = dotnet_ctx(&[
+            ("App/App.csproj", NET8),
+            ("Assets/Item.cs", "class Item { }"),
+            ("App/Item.cs", "class Item { }"),
+            ("Library/Item.cs", "class Item { }"),
+            ("App/obj/Debug/Item.g.cs", "class Item { }"),
+            ("App/bin/Item.cs", "class Item { }"),
+            ("web/node_modules/x/Item.cs", "class Item { }"),
+            ("Library/PackageCache/x/Item.cs", "class Item { }"),
+            // 中にある Unity のプロジェクトには Unity の除外を当てる
+            ("client/Assets/Item.cs", "class Item { }"),
+            ("client/ProjectSettings/ProjectVersion.txt", ""),
+            ("client/Library/PackageCache/y/Item.cs", "class Item { }"),
+            ("client/Temp/Item.cs", "class Item { }"),
+        ]);
+        let out = search_symbols(&ctx, &sq("Item")).unwrap();
+        let paths: Vec<&str> = body(&out)
+            .iter()
+            .map(|l| l.split(" | ").next().unwrap())
+            .collect();
+        // Assets/ を先にしない。Library は Unity の名前なので .NET では探す(PackageCache を 2 回出さない)
+        assert_eq!(
+            paths,
+            [
+                "App/Item.cs:1",
+                "Assets/Item.cs:1",
+                "client/Assets/Item.cs:1", // 大文字小文字を区別しない順
+                "Library/Item.cs:1",
+                "Library/PackageCache/x/Item.cs:1"
+            ],
+            "{out}"
+        );
+        let out = search_pattern(&ctx, &pq("class Item")).unwrap();
+        assert_eq!(body(&out).len(), 5, "{out}");
+    }
+
+    #[test]
+    fn dotnet_guessed_symbols_are_reported_for_files_with_conditions() {
+        let (_d, ctx) = dotnet_ctx(&[
+            ("App/App.csproj", NET8),
+            (
+                "App/A.cs",
+                "class A {\n#if NET8_0\n void Eight() { }\n#else\n void Other() { }\n#endif\n}\n",
+            ),
+            ("App/B.cs", "class B { void Plain() { } }"),
+        ]);
+        let out = search_symbols(&ctx, &sq("Eight")).unwrap();
+        assert!(out.contains("[WARN:SYMBOLS_GUESSED"), "{out}");
+        assert_eq!(body(&out).len(), 1, "{out}"); // net8.0 のシンボルで評価した
+        let out = search_symbols(&ctx, &sq("Plain")).unwrap();
+        assert!(!out.contains("SYMBOLS_GUESSED"), "{out}");
+    }
+
+    #[test]
+    fn unity_never_reports_guessed_symbols() {
+        let (_d, ctx) = ctx_with(&[("Assets/Player.cs", PLAYER)]);
+        let out = search_symbols(&ctx, &sq("RemoveDebug")).unwrap();
+        assert!(!out.contains("SYMBOLS_GUESSED"), "{out}");
+    }
 
     #[test]
     fn ranks_exact_then_prefix_then_substring() {

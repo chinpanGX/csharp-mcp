@@ -10,7 +10,7 @@ use std::sync::Arc;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use crate::paths;
+use crate::{dotnet, paths};
 
 /// 走査しないディレクトリ（仕様 3.3 の監視除外と同じ）。
 pub const EXCLUDED_DIRS: &[&str] = &[
@@ -45,16 +45,42 @@ pub struct Workspace {
     fallback: Arc<HashSet<String>>,
     /// 起動時の注意（最初の応答の見出し行に出す）。
     pub warnings: Vec<String>,
+    /// .NET: ワーカーに渡す入口(絶対パス)。Unity では空。
+    pub entries: Vec<PathBuf>,
+    /// .NET: 入口の決め方の見出し行。
+    pub entry_headers: Vec<String>,
+    /// .NET: `#if` のシンボルを csproj から推測している。
+    pub symbols_guessed: bool,
+    /// .NET: csproj のフォルダ(`file_key`)と `projects` の添字。深いものが先。
+    project_dirs: Vec<(String, usize)>,
+}
+
+/// `Assets/` と `ProjectSettings/ProjectVersion.txt` があれば Unity のプロジェクト。
+pub fn is_unity_root(root: &Path) -> bool {
+    root.join("Assets").is_dir()
+        && root
+            .join("ProjectSettings")
+            .join("ProjectVersion.txt")
+            .is_file()
+}
+
+/// 走査しないフォルダの名前か。Unity は今までどおり、.NET は bin、obj、node_modules と `.` で始まる名前。
+pub fn is_excluded_dir(unity: bool, name: &str) -> bool {
+    if unity {
+        // 末尾が `~` のフォルダ（`Samples~` など）は Unity がコンパイルしない。
+        name.starts_with('.') || name.ends_with('~') || EXCLUDED_DIRS.contains(&name)
+    } else {
+        dotnet::is_excluded_dir(name)
+    }
 }
 
 impl Workspace {
     /// `root` を調べる。`solution` が指定されていれば、その `.csproj`（または `.sln` と同じフォルダの `.csproj` 群）を使う。
     pub fn load(root: &Path, solution: Option<&Path>) -> Self {
-        let is_unity = root.join("Assets").is_dir()
-            && root
-                .join("ProjectSettings")
-                .join("ProjectVersion.txt")
-                .is_file();
+        let is_unity = is_unity_root(root);
+        if !is_unity {
+            return Self::load_dotnet(root, solution);
+        }
         let mut ws = Workspace {
             is_unity,
             ..Default::default()
@@ -120,8 +146,62 @@ impl Workspace {
         ws
     }
 
+    /// .NET: 入口を決め、csproj ごとにシンボルを推測する。ファイルは、いちばん深い csproj のフォルダのプロジェクトのもの。
+    fn load_dotnet(root: &Path, solution: Option<&Path>) -> Self {
+        let entries = dotnet::find_entries(root, solution);
+        let mut ws = Workspace {
+            entries: entries.paths,
+            entry_headers: entries.headers,
+            warnings: entries.warnings,
+            symbols_guessed: true,
+            ..Default::default()
+        };
+        for csproj in &entries.csprojs {
+            let name = csproj
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            match dotnet::guess_defines(csproj) {
+                Ok(defines) => {
+                    ws.project_dirs
+                        .push((file_key(csproj.parent().unwrap_or(root)), ws.projects.len()));
+                    ws.projects.push(Project {
+                        name,
+                        defines: Arc::new(defines),
+                        compile: Vec::new(),
+                    });
+                }
+                Err(e) => ws
+                    .warnings
+                    .push(format!("failed to read {name}.csproj: {e}")),
+            }
+        }
+        if ws.projects.is_empty() && ws.warnings.is_empty() {
+            ws.warnings
+                .push("no .csproj found; preprocessor symbols are unknown".to_string());
+        }
+        // 祖先のフォルダは子より短いので、長い順に並べれば最初に当たったものがいちばん深い(同じフォルダは入口の順)
+        ws.project_dirs
+            .sort_by_key(|(dir, _)| std::cmp::Reverse(dir.len()));
+        ws
+    }
+
     /// このファイルに適用するシンボル。
     pub fn defines_for(&self, file: &Path) -> Arc<HashSet<String>> {
+        if !self.is_unity {
+            let key = file_key(file);
+            return self
+                .project_dirs
+                .iter()
+                .find(|(dir, _)| {
+                    key.len() > dir.len()
+                        && key.starts_with(dir.as_str())
+                        && key.as_bytes()[dir.len()] == b'/'
+                })
+                .map(|&(_, i)| self.projects[i].defines.clone())
+                .unwrap_or_else(|| self.fallback.clone());
+        }
         self.by_file
             .get(&file_key(file))
             .or(self.default_project.as_ref())
@@ -365,6 +445,51 @@ mod tests {
         assert!(!d.contains("UNITY_2023_1_OR_NEWER"));
         assert!(d.contains("UNITY_2022_3"));
         assert_eq!(editor_defines(None).len(), 3);
+    }
+
+    #[test]
+    fn dotnet_files_use_the_guess_of_the_deepest_csproj_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let sdk = |tfm: &str, define: &str| {
+            format!(
+                r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>{tfm}</TargetFramework><DefineConstants>{define}</DefineConstants></PropertyGroup></Project>"#
+            )
+        };
+        fs::create_dir_all(d.path().join("src/Outer/Inner")).unwrap();
+        fs::write(
+            d.path().join("src/Outer/Outer.csproj"),
+            sdk("net8.0", "OUTER"),
+        )
+        .unwrap();
+        fs::write(
+            d.path().join("src/Outer/Inner/Inner.csproj"),
+            sdk("net10.0", "INNER"),
+        )
+        .unwrap();
+        fs::write(
+            d.path().join("All.slnx"),
+            r#"<Solution><Project Path="src/Outer/Outer.csproj" /><Project Path="src/Outer/Inner/Inner.csproj" /></Solution>"#,
+        )
+        .unwrap();
+        let ws = Workspace::load(d.path(), None);
+        assert!(!ws.is_unity);
+        assert!(ws.symbols_guessed);
+        assert_eq!(ws.entries, vec![d.path().join("All.slnx")]);
+        let outer = ws.defines_for(&d.path().join("src/Outer/A.cs"));
+        assert!(outer.contains("OUTER") && outer.contains("NET8_0") && outer.contains("DEBUG"));
+        let inner = ws.defines_for(&d.path().join("src/Outer/Inner/Sub/B.cs"));
+        assert!(inner.contains("INNER") && inner.contains("NET10_0") && !inner.contains("OUTER"));
+        // どの csproj のフォルダにも入らないファイルはシンボルなし
+        assert!(ws.defines_for(&d.path().join("tools/C.cs")).is_empty());
+    }
+
+    #[test]
+    fn unity_is_not_guessed_and_has_no_entries() {
+        let d = unity_root();
+        fs::write(d.path().join("Assembly-CSharp.csproj"), OLD_STYLE).unwrap();
+        let ws = Workspace::load(d.path(), None);
+        assert!(!ws.symbols_guessed);
+        assert!(ws.entries.is_empty() && ws.entry_headers.is_empty());
     }
 
     #[test]
