@@ -102,13 +102,10 @@ fn root_solutions(root: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_file() && (has_extension(p, "sln") || has_extension(p, "slnx")))
         .collect();
-    found.sort();
-    let slnx: HashSet<PathBuf> = found
-        .iter()
-        .filter(|p| has_extension(p, "slnx"))
-        .map(|p| p.with_extension(""))
-        .collect();
-    found.retain(|p| !(has_extension(p, "sln") && slnx.contains(&p.with_extension(""))));
+    // 名前(拡張子なし)を大文字小文字を区別せずに比べる。同じ名前なら .slnx が先
+    let stem = |p: &PathBuf| p.with_extension("").to_string_lossy().to_lowercase();
+    found.sort_by_key(|p| (stem(p), !has_extension(p, "slnx")));
+    found.dedup_by(|later, first| stem(later) == stem(first));
     found
 }
 
@@ -132,7 +129,7 @@ fn find_csproj(dir: &Path, out: &mut Vec<PathBuf>, warnings: &mut Vec<String>) {
         }
     }
     for d in subdirs {
-        if d.join("Assets").is_dir() && d.join("ProjectSettings").is_dir() {
+        if crate::workspace::is_unity_root(&d) {
             warnings.push(format!(
                 "{} looks like a Unity project; its .csproj files are not loaded. Open it as its own root",
                 d.display()
@@ -163,9 +160,10 @@ fn join_written(dir: &Path, written: &str) -> PathBuf {
 /// `.sln`、`.slnx`、`.slnf` に載っている csproj(絶対パス、載っている順)。
 pub fn solution_projects(path: &Path) -> Result<Vec<PathBuf>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = text.trim_start_matches('\u{feff}'); // Visual Studio は BOM を付けて保存する
     let dir = path.parent().unwrap_or(Path::new("."));
     let written: Vec<String> = if has_extension(path, "slnf") {
-        let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let sln = json["solution"]["path"]
             .as_str()
             .ok_or("no solution.path in the .slnf")?;
@@ -183,7 +181,7 @@ pub fn solution_projects(path: &Path) -> Result<Vec<PathBuf>, String> {
             .map(|p| join_written(&sln_dir, p))
             .collect());
     } else if has_extension(path, "slnx") {
-        let mut reader = Reader::from_str(&text);
+        let mut reader = Reader::from_str(text);
         let mut found = Vec::new();
         loop {
             match reader.read_event() {
@@ -209,11 +207,8 @@ pub fn solution_projects(path: &Path) -> Result<Vec<PathBuf>, String> {
         // Project("{型}") = "名前", "パス", "{ID}"
         text.lines()
             .filter_map(|l| l.trim_start().strip_prefix("Project(")?.split_once('='))
-            .filter_map(|(_, rest)| {
-                rest.split(',')
-                    .nth(1)
-                    .map(|p| p.trim().trim_matches('"').to_string())
-            })
+            // 引用符で囲まれた 2 つ目の値(名前にカンマがあってもよい)
+            .filter_map(|(_, rest)| rest.split('"').nth(3).map(str::to_string))
             .collect()
     };
     Ok(written
@@ -333,12 +328,6 @@ pub fn guess_defines(csproj: &Path) -> Result<HashSet<String>, String> {
                             .find(|s| !s.is_empty() && !s.contains("$("))
                             .map(str::to_string);
                     }
-                    Some("TargetFrameworkVersion") if target.is_none() => {
-                        target = Some(format!(
-                            "net{}",
-                            text.trim().trim_start_matches('v').replace('.', "")
-                        ));
-                    }
                     _ => {}
                 }
             }
@@ -430,6 +419,22 @@ mod tests {
     }
 
     #[test]
+    fn solution_names_are_ordered_without_case() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "App.Tests.slnx", r#"<Solution />"#);
+        write(d.path(), "app.SLN", "");
+        write(d.path(), "App.slnx", r#"<Solution />"#);
+        let e = find_entries(d.path(), None);
+        // app.SLN と App.slnx は同じ名前なので .slnx だけ。App は App.Tests より先
+        assert_eq!(names(&e.paths, d.path()), ["App.slnx"]);
+        assert!(
+            e.headers[0].contains("others=App.Tests.slnx"),
+            "{:?}",
+            e.headers
+        );
+    }
+
+    #[test]
     fn several_solutions_use_the_first_by_name_and_say_so() {
         let d = tempfile::tempdir().unwrap();
         write(
@@ -505,8 +510,16 @@ mod tests {
         write(
             d.path(),
             "filters/App.slnf",
-            r#"{ "solution": { "path": "..\\All.sln", "projects": [ "src\\App\\App.csproj" ] } }"#,
+            // Visual Studio は BOM を付けて保存する
+            "\u{feff}{ \"solution\": { \"path\": \"..\\\\All.sln\", \"projects\": [ \"src\\\\App\\\\App.csproj\" ] } }",
         );
+        write(
+            d.path(),
+            "Comma.sln",
+            "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"My, App\", \"src\\My\\My.csproj\", \"{1}\"\nEndProject\n",
+        );
+        let p = solution_projects(&d.path().join("Comma.sln")).unwrap();
+        assert_eq!(names(&p, d.path()), ["src/My/My.csproj"]);
         for sln in ["All.sln", "All.slnx"] {
             let p = solution_projects(&d.path().join(sln)).unwrap();
             assert_eq!(
@@ -608,8 +621,10 @@ mod tests {
   <PropertyGroup><TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion></PropertyGroup>
 </Project>"#,
         );
+        // SDK 形式でない csproj には、ターゲットのシンボルは立たない(Microsoft.NET.Sdk のターゲットが作るもの)
         let defs = guess_defines(&d.path().join("Old.csproj")).unwrap();
-        assert!(defs.contains("NET472") && defs.contains("NETFRAMEWORK"));
+        assert!(!defs.contains("NET472") && !defs.contains("NETFRAMEWORK"));
+        assert!(defs.contains("DEBUG"));
         assert!(guess_defines(&d.path().join("Missing.csproj")).is_err());
     }
 }

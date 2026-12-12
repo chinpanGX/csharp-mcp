@@ -131,7 +131,7 @@ impl Context {
                 "SYMBOLS_GUESSED",
                 &[(
                     "note",
-                    "#if was evaluated with symbols guessed from the .csproj files (first target, DefineConstants, DEBUG, TRACE); Directory.Build.props and conditions are not read".to_string(),
+                    "#if was evaluated with symbols guessed from the .csproj files (first target, DefineConstants, DEBUG, TRACE); Directory.Build.props and conditions are not read, and files outside every .csproj folder get no symbols".to_string(),
                 )],
             ));
         }
@@ -398,6 +398,13 @@ pub(crate) fn collect_files(
     };
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
+    // .NET のルートの中にある Unity のプロジェクトには、その下で Unity の除外(Library、Temp など)を当てる。
+    // 名前の一覧で絞ってから確かめるので、ふつうのフォルダでは余分にファイルを調べない
+    let unity = unity
+        || (["Assets", "ProjectSettings"]
+            .iter()
+            .all(|n| entries.iter().any(|e| e.file_name() == *n))
+            && crate::workspace::is_unity_root(dir));
     for e in entries {
         let name = e.file_name();
         let name = name.to_string_lossy();

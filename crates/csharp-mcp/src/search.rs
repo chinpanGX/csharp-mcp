@@ -747,6 +747,11 @@ namespace Game
             ("App/bin/Item.cs", "class Item { }"),
             ("web/node_modules/x/Item.cs", "class Item { }"),
             ("Library/PackageCache/x/Item.cs", "class Item { }"),
+            // 中にある Unity のプロジェクトには Unity の除外を当てる
+            ("client/Assets/Item.cs", "class Item { }"),
+            ("client/ProjectSettings/ProjectVersion.txt", ""),
+            ("client/Library/PackageCache/y/Item.cs", "class Item { }"),
+            ("client/Temp/Item.cs", "class Item { }"),
         ]);
         let out = search_symbols(&ctx, &sq("Item")).unwrap();
         let paths: Vec<&str> = body(&out)
@@ -759,13 +764,14 @@ namespace Game
             [
                 "App/Item.cs:1",
                 "Assets/Item.cs:1",
+                "client/Assets/Item.cs:1", // 大文字小文字を区別しない順
                 "Library/Item.cs:1",
                 "Library/PackageCache/x/Item.cs:1"
             ],
             "{out}"
         );
         let out = search_pattern(&ctx, &pq("class Item")).unwrap();
-        assert_eq!(body(&out).len(), 4, "{out}");
+        assert_eq!(body(&out).len(), 5, "{out}");
     }
 
     #[test]
