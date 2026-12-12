@@ -198,6 +198,31 @@ public class ReferenceFinderTests : IDisposable
     }
 
     [Fact]
+    public void UnreadableFileFailsTheFirstLoad()
+    {
+        var host = new WorkspaceHost();
+        using (FakeUnityProject.MakeUnreadable(Path.Combine(_p.Root, Sample.HealthPath)))
+        {
+            var e = Record.Exception(() => host.Load(_p.Root));
+            Assert.True(e is IOException or UnauthorizedAccessException, e?.ToString() ?? "no exception");
+        }
+        Assert.Null(host.Solution);
+    }
+
+    [Fact]
+    public void UnreadableFileKeepsThePreviousProjectsOnReload()
+    {
+        var before = _host.Solution;
+        _p.Write(Sample.HealthPath, Sample.Health + "// edited");
+        using (FakeUnityProject.MakeUnreadable(Path.Combine(_p.Root, Sample.HealthPath)))
+        {
+            var e = Record.Exception(() => _host.Load(_p.Root));
+            Assert.True(e is IOException or UnauthorizedAccessException, e?.ToString() ?? "no exception");
+        }
+        Assert.Same(before, _host.Solution);
+    }
+
+    [Fact]
     public void NewFileGoesToTheProjectOfItsAsmdef()
     {
         _p.Write("Assets/Core/Game.Core.asmdef", """{ "name": "Game.Core", "references": [] }""");

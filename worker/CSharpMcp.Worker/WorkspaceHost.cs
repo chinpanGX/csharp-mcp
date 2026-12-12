@@ -235,6 +235,8 @@ public sealed class WorkspaceHost
                         shape = null; // 一時的に開けないだけかもしれないので、次は全体を作り直す
                     }
                     missingReferences.Add(hint);
+                    // 1 つずつ開いていたときと同じく、この DLL を参照する次のプロジェクトでは開き直す
+                    dlls[hint] = new Lazy<MetadataReference>(() => OpenDll(hint));
                 }
             }
 
