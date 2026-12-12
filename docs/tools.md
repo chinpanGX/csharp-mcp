@@ -30,7 +30,7 @@ M:Game.Player.Move(Vector2,float)#a3f91c
 
 ### パス
 
-パスは Unity プロジェクトのルートからの相対パス（`Assets/Scripts/Player.cs`）で指定します。ルート配下の絶対パスも使えます。ルートの外は読めません。
+パスはプロジェクトのルートからの相対パス（`Assets/Scripts/Player.cs`）で指定します。ルート配下の絶対パスも使えます。ルートの外は読めません。
 
 検索と一覧では、次のフォルダを見ません: `Library/`（`Library/PackageCache/` は検索の対象）、`Temp/`、`Logs/`、`obj/`、`bin/`、`UserSettings/`、`Builds/`、`.git/` などの隠しフォルダ、`Samples~` のように名前が `~` で終わるフォルダ。シンボリックリンクのフォルダもたどりません。
 

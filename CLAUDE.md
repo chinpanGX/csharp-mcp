@@ -1,8 +1,9 @@
 # CLAUDE.md
 
-Unity の C# コードを AI が速く・軽く検索できるようにする MCP サーバーです。
+Unity と .NET のプロジェクトの C# コードを AI が速く・軽く検索できるようにする MCP サーバーです。
 第1層(構文解析)は Rust + tree-sitter、第2層(意味解析)は C# + Roslyn のワーカーです。
-解析対象は Unity プロジェクトの C# だけです。対象 OS は Windows と macOS です。
+解析対象は Unity プロジェクトと .NET のプロジェクト(SDK 形式の csproj、sln / slnx / slnf)の C# だけです。対象 OS は Windows と macOS です。
+.NET 対応の決めごとは `docs/dotnet-plan.md` にあります。
 
 ## 構成
 
@@ -12,6 +13,7 @@ Unity の C# コードを AI が速く・軽く検索できるようにする MC
 - `worker/CSharpMcp.Worker`: 第2層のワーカー(C# + Roslyn、`csharp-mcp-worker`)。テストは `worker/CSharpMcp.Worker.Tests`
 - `spikes/RoslynUnityProbe`: Roslyn で Unity の csproj を読む検証ツール(C#)
 - `tests/fixtures/UnityProbeProject`: 検証用の小さな Unity プロジェクト
+- `tests/fixtures/DotnetProbeProject`: 検証用の小さな .NET のプロジェクト(ソリューション、複数ターゲットなど)
 - `.claude/hooks/guard-git.sh`: main への push などを止めるフック(テストは `tests/hooks/`)
 - `bench/`: Serena を基準線にしたベンチマーク(Python)。定義と実行のしかたは `docs/benchmark.md`
 

@@ -318,7 +318,7 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | C1 | Rust: 種類の判定、入口、除外の名前、検索するフォルダと並び順、書き込める場所、`--no-semantic`、`#if` のシンボルの推測と `[WARN:SYMBOLS_GUESSED]`。**この PR では .NET のときワーカーを起動しない**(第1層だけで正しく動く状態にする) |
 | C2a | Rust: `initialize` の `kind` と入口、`kinds` の確かめ、`projects` の受け取り、世代、見出し行(`RELOADING`、`NOT_SEARCHED`、`OUTSIDE_ROOT`、`GENERATED_EXCLUDED`、`FIRST_TARGET`、`NOT_IN_PROJECT`、`find_references` の `PREPROCESSOR`)、バイト位置と聞き直し。ワーカーはまだ起動しない(偽のワーカーで確かめる) |
 | C2b | Rust: 監視、取りこぼしの安全網、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E。.NET の実規模の計測 |
-| D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
+| D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など)。BuildHost を残さない直しと一緒に入れた |
 
 B1 では、.NET の新しいファイルをまだプロジェクトに入れません(検索から黙って欠ける)。
 消えてから戻ったファイル(`git stash` と `stash pop`、ブランチの切り替えなど)だけは、元のプロジェクトに戻します。そのため **C2b(.NET のワーカーを有効にする)は B3a と B3b のあとにマージします**。
