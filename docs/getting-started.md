@@ -122,7 +122,8 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 > **リポジトリのコードが動きます。** ワーカーは IDE(Visual Studio、Rider、VS Code の C# 拡張)と同じく、プロジェクトを開くときに MSBuild の design-time build を行います。
 > `.csproj`、`Directory.Build.props`、`.targets` などに書かれた MSBuild のコード(`Exec` などのタスク)が、あなたの権限で実行されます。
 > 信頼していないリポジトリでは、`--no-semantic` を付けて起動してください(第1層だけで動き、`find_references` は近似になります)。
-> 起動するたびに、標準エラーにも同じ注意を 1 行出します。
+> `claude mcp add --scope user` で登録すると、Claude Code を開いたどのフォルダでもこれが起きます。信頼していないリポジトリを開くことがあるなら、プロジェクトごとに登録してください。
+> 起動するたびに、標準エラーにも同じ注意を 1 行出します(MCP クライアントはふつう表示しません)。
 
 - ワーカーを動かす PC に、プロジェクトをビルドできる .NET SDK が要ります(`global.json` があれば、その版)
 - 先に `dotnet restore` を済ませてください。restore していないプロジェクトがあると、参照の解決が欠けるので `degraded` になり、ログにその旨が出ます。

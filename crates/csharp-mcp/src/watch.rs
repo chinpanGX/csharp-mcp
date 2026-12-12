@@ -48,6 +48,12 @@ pub fn is_reload_trigger(lower: &str) -> bool {
         || matches!(lower, "global.json" | "nuget.config" | "packages.lock.json")
 }
 
+/// 取りこぼしの安全網の基準に入れるファイルの名前か(.cs、読み直しのきっかけ、project.assets.json)。
+pub fn is_baseline_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".cs") || is_reload_trigger(&lower) || lower == "project.assets.json"
+}
+
 /// `path` が監視の対象なら、その種類とルートからの相対パス（区切りは /）。
 /// 除外フォルダの中、.meta、書き込み用の一時ファイルは None。
 /// `dotnet` は .NET のときだけ、ワーカーから受け取った project.assets.json(ルートからの相対)。
@@ -147,6 +153,7 @@ pub fn snapshot(ctx: &Context) -> Snapshot {
             let lower = n.to_ascii_lowercase();
             lower.ends_with(".cs") || is_reload_trigger(&lower)
         },
+        // project.assets.json は obj/ の中なので歩かない(下で、受け取ったものだけを足す)
         &mut entries,
     );
     let mut files: std::collections::HashMap<_, _> = entries
@@ -221,11 +228,13 @@ pub struct Batch {
     pub sources: BTreeSet<String>,
     /// プロジェクト構成が変わった、または取りこぼした。ワーカーに読み直しを頼む。
     pub reload: bool,
+    /// .NET: 監視が取りこぼした。読み直す代わりに、歩いて基準と比べる(`sweep`)。
+    pub rescan: bool,
 }
 
 impl Batch {
     pub fn is_empty(&self) -> bool {
-        self.sources.is_empty() && !self.reload
+        self.sources.is_empty() && !self.reload && !self.rescan
     }
 
     pub fn add_event(
@@ -241,7 +250,9 @@ impl Batch {
                     .paths
                     .iter()
                     .any(|p| p == root || classify(root, p, dotnet).is_some());
-            if relevant {
+            if relevant && dotnet.is_some() {
+                self.rescan = true;
+            } else if relevant {
                 self.reload = true;
             }
         }
@@ -294,6 +305,9 @@ pub fn deliver(ctx: &Context, batch: Batch) {
     }
     if !changed.is_empty() {
         worker.notify("filesChanged", serde_json::json!({ "paths": changed }));
+    }
+    if batch.rescan {
+        sweep(ctx);
     }
 }
 
@@ -360,7 +374,11 @@ pub fn start(ctx: Arc<Context>, debounce: Duration) -> notify::Result<WatchHandl
                         eprintln!(
                             "csharp-mcp: file watcher error: {e}; asking the worker to reload"
                         );
-                        batch.reload = true;
+                        if unity {
+                            batch.reload = true;
+                        } else {
+                            batch.rescan = true;
+                        }
                         first.get_or_insert_with(Instant::now);
                         continue;
                     }
@@ -648,6 +666,8 @@ mod tests {
         ctx.mark_load_start();
         let _handle = start(ctx.clone(), Duration::from_millis(100)).unwrap();
         tokio::time::sleep(Duration::from_millis(500)).await;
+        // macOS の FSEvents は、監視を始める前に作ったファイルの通知を遅れて届けることがある
+        drain(&mut rx).await;
 
         // design-time build が obj/ を書いても読み直さない
         fs::write(root.join("Lib/obj/Lib.AssemblyInfo.cs"), "// gen").unwrap();
@@ -713,6 +733,51 @@ mod tests {
         let got = drain(&mut rx).await;
         let methods: Vec<&str> = got.iter().map(|m| m["method"].as_str().unwrap()).collect();
         assert_eq!(methods, ["reload"]);
+    }
+
+    #[tokio::test]
+    async fn renamed_folders_and_other_files_do_not_make_the_sweep_reload() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ctx = dotnet_ctx_in(d.path());
+        let (w, mut rx) = fake_worker();
+        ctx.worker = Some(w);
+        let root = ctx.guard.root().to_path_buf();
+        ctx.mark_load_start();
+        // フォルダの名前の変更や、.cs でないファイルの保存(一時ファイルからの置き換え)は、監視から名前の変更として届く
+        fs::create_dir_all(root.join("Lib/NewDir")).unwrap();
+        fs::write(root.join("notes.md~"), "x").unwrap();
+        let mut b = Batch::default();
+        b.sources.insert("Lib/NewDir".to_string());
+        b.sources.insert("notes.md~".to_string());
+        deliver(&ctx, b);
+        drain(&mut rx).await;
+        sweep(&ctx);
+        assert!(drain(&mut rx).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dotnet_rescans_by_sweeping_instead_of_reloading() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ctx = dotnet_ctx_in(d.path());
+        let (w, mut rx) = fake_worker();
+        ctx.worker = Some(w);
+        let root = ctx.guard.root().to_path_buf();
+        ctx.mark_load_start();
+        let mut b = Batch::default();
+        let assets = HashSet::new();
+        b.add_event(
+            &root,
+            &notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan),
+            Some(&assets),
+        );
+        assert!(!b.reload && !b.is_empty());
+        // 監視が取りこぼした変更は、歩いて送る(.NET の読み直しは design-time build で重い)
+        fs::write(root.join("Lib/A.cs"), "class A { int missed; }").unwrap();
+        deliver(&ctx, b);
+        let got = drain(&mut rx).await;
+        let methods: Vec<&str> = got.iter().map(|m| m["method"].as_str().unwrap()).collect();
+        assert_eq!(methods, ["filesChanged"]);
+        assert_eq!(got[0]["params"]["paths"], serde_json::json!(["Lib/A.cs"]));
     }
 
     #[tokio::test]

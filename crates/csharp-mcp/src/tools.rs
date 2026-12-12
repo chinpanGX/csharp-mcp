@@ -118,7 +118,11 @@ impl Context {
         now: crate::watch::Snapshot,
     ) -> Option<crate::watch::Snapshot> {
         let mut b = self.baseline.lock().unwrap_or_else(|e| e.into_inner());
-        b.as_mut().map(|old| std::mem::replace(old, now))
+        // 取った時刻は、読み込みを始めたとき(mark_load_start)のものを残す(project.assets.json を見分ける)
+        b.as_mut().map(|old| {
+            let taken = old.taken;
+            std::mem::replace(old, crate::watch::Snapshot { taken, ..now })
+        })
     }
 
     /// ワーカーに送ったファイルの、基準の大きさと更新日時を今のものにする(安全網で 2 回送らない)。
@@ -128,11 +132,16 @@ impl Context {
             return;
         };
         for p in paths {
+            // 基準は snapshot と同じものだけを持つ(フォルダや .cs でないファイルを入れると、次の sweep で消えたとみなす)
+            let keep = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(crate::watch::is_baseline_file);
             match std::fs::metadata(&p) {
-                Ok(m) => {
+                Ok(m) if keep && m.is_file() => {
                     b.files.insert(p, (m.len(), m.modified().ok()));
                 }
-                Err(_) => {
+                _ => {
                     b.files.remove(&p);
                 }
             }
