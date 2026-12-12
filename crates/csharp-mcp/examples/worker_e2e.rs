@@ -17,6 +17,15 @@ use serde_json::{Value, json};
 const A: &str = "\u{feff}// 日本語のコメント\r\npublic class A\r\n{\r\n    /* 体力 */ public void M() {}\r\n}\r\n";
 const B: &str = "public class B\n{\n    void N()\n    {\n        new A().M();\n    }\n}\n";
 
+/// Unity 特有の見出し行(メッセージメソッド、シリアライズされるフィールド)と、実装の検索を出すためのコード。
+/// UnityEngine の型は、DLL の代わりにソースで置く。
+const ENGINE: &str = "namespace UnityEngine\n{\n    public class Object {}\n    public class MonoBehaviour : Object {}\n    public sealed class SerializeField : System.Attribute {}\n}\n";
+const PLAYER: &str = "using UnityEngine;\n\npublic interface IThing { void Do(); }\n\npublic class Thing : IThing\n{\n    public void Do() {}\n}\n\npublic class Player : MonoBehaviour\n{\n    [SerializeField] int hp;\n    IThing thing;\n\n    void Update()\n    {\n        hp++;\n        thing.Do();\n#if UNITY_EDITOR\n        new Thing().Do();\n#endif\n    }\n}\n";
+
+/// Unity での出力(見出し行を含む)の期待値。.NET 対応で Unity の結果が変わらないことを確かめる。
+/// 書き直すときは、環境変数 CSHARP_MCP_UPDATE_EXPECTED=1 を付けて実行する。
+const EXPECTED: &str = "examples/worker_e2e_unity.txt";
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => {
@@ -47,6 +56,9 @@ fn run() -> Result<(), String> {
     std::fs::create_dir_all(root.join("Assets")).map_err(|e| e.to_string())?;
     std::fs::write(root.join("Assets/A.cs"), A).map_err(|e| e.to_string())?;
     std::fs::write(root.join("Assets/B.cs"), B).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("Assets/Engine")).map_err(|e| e.to_string())?;
+    std::fs::write(root.join("Assets/Engine/Engine.cs"), ENGINE).map_err(|e| e.to_string())?;
+    std::fs::write(root.join("Assets/Player.cs"), PLAYER).map_err(|e| e.to_string())?;
     let mut refs = String::new();
     for dll in runtime_dlls()? {
         refs.push_str(&format!(
@@ -56,7 +68,7 @@ fn run() -> Result<(), String> {
         ));
     }
     let csproj = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <PropertyGroup>\n    <LangVersion>9.0</LangVersion>\n    <AssemblyName>Assembly-CSharp</AssemblyName>\n    <DefineConstants>UNITY_EDITOR</DefineConstants>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Include=\"Assets\\A.cs\" />\n    <Compile Include=\"Assets\\B.cs\" />\n  </ItemGroup>\n  <ItemGroup>\n{refs}  </ItemGroup>\n</Project>\n"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <PropertyGroup>\n    <LangVersion>9.0</LangVersion>\n    <AssemblyName>Assembly-CSharp</AssemblyName>\n    <DefineConstants>UNITY_EDITOR</DefineConstants>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Include=\"Assets\\A.cs\" />\n    <Compile Include=\"Assets\\B.cs\" />\n    <Compile Include=\"Assets\\Engine\\Engine.cs\" />\n    <Compile Include=\"Assets\\Player.cs\" />\n  </ItemGroup>\n  <ItemGroup>\n{refs}  </ItemGroup>\n</Project>\n"
     );
     std::fs::write(root.join("Assembly-CSharp.csproj"), csproj).map_err(|e| e.to_string())?;
 
@@ -112,6 +124,42 @@ fn run() -> Result<(), String> {
             "path":"Assets/A.cs","anchor":"M","wait_for_ready_ms":30000}}}),
     )?;
     let res = recv(2);
+    let snapshot = res.as_ref().ok().map(|_| {
+        // Unity の出力をまとめて取る
+        let calls = [
+            ("find_references", json!({"path":"Assets/Player.cs","anchor":"Update"})),
+            ("find_references", json!({"path":"Assets/Player.cs","anchor":"hp"})),
+            ("find_references", json!({"path":"Assets/Player.cs","anchor":"IThing","kind":"implementations"})),
+            ("find_references", json!({"path":"Assets/Player.cs","line":7,"column":17})),
+            ("get_outline", json!({"path":"Assets","include_fields":true})),
+            ("search_symbols", json!({"query":"Do"})),
+            ("search_pattern", json!({"pattern":"Do\\(\\)"})),
+        ];
+        let mut out = String::new();
+        for (n, (tool, args)) in calls.into_iter().enumerate() {
+            let id = 10 + n as u64;
+            let mut args = args;
+            if tool == "find_references" {
+                args["wait_for_ready_ms"] = json!(30000);
+            }
+            out.push_str(&format!("### {tool} {args}\n"));
+            let r = send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool,"arguments":args}}))
+                .and_then(|()| recv(id));
+            match r {
+                Ok(v) => {
+                    let text = v["result"]["content"][0]["text"].as_str().unwrap_or("(no text)");
+                    // 参照する実行時の DLL のうちネイティブのもの(開けない)の数は OS ごとに違うので、この行は比べない
+                    for line in text.lines().filter(|l| !l.starts_with("[WARN:DEGRADED ")) {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                Err(e) => out.push_str(&format!("(error: {e})")),
+            }
+            out.push('\n');
+        }
+        out
+    });
     let _ = child.kill();
     let _ = child.wait();
     let res = res?;
@@ -142,7 +190,33 @@ fn run() -> Result<(), String> {
             l.starts_with("[CALL] Assets/B.cs:5 | M:B.N()#") && l.ends_with("new A().M();")
         }),
         "call in B.N not found",
-    )
+    )?;
+    compare_snapshot(&snapshot.unwrap_or_default())
+}
+
+/// 出力を期待値と比べる。違えば、両方を並べて失敗する。
+fn compare_snapshot(actual: &str) -> Result<(), String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(EXPECTED);
+    if std::env::var_os("CSHARP_MCP_UPDATE_EXPECTED").is_some() {
+        std::fs::write(&path, actual).map_err(|e| e.to_string())?;
+        println!("worker_e2e: wrote {}", path.display());
+        return Ok(());
+    }
+    let expected = std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .replace("\r\n", "\n");
+    if expected == actual {
+        return Ok(());
+    }
+    let first = expected
+        .lines()
+        .zip(actual.lines())
+        .position(|(a, b)| a != b)
+        .unwrap_or(expected.lines().count().min(actual.lines().count()));
+    Err(format!(
+        "Unity output changed (first difference at line {}; rerun with CSHARP_MCP_UPDATE_EXPECTED=1 only if the change is intended)\n--- expected ---\n{expected}\n--- actual ---\n{actual}",
+        first + 1
+    ))
 }
 
 fn xml_escape(s: &str) -> String {

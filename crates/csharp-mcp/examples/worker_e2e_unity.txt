@@ -1,0 +1,48 @@
+### find_references {"anchor":"Update","path":"Assets/Player.cs","wait_for_ready_ms":30000}
+[NOTE:UNITY_IMPLICIT_REF symbol="Player.Update()" reason="Unity calls this message method by reflection; it may have no callers in code"]
+[DEF] Assets/Player.cs:15 | M:Player.Update()#470cf6 | void Update()
+
+### find_references {"anchor":"hp","path":"Assets/Player.cs","wait_for_ready_ms":30000}
+[NOTE:UNITY_IMPLICIT_REF symbol=Player.hp reason="serialized field; its value may come from scenes, prefabs or assets"]
+[DEF] Assets/Player.cs:12 | F:Player.hp#58ba94 | [SerializeField] int hp;
+[WRITE] Assets/Player.cs:17 | M:Player.Update()#470cf6 | hp++;
+
+### find_references {"anchor":"IThing","kind":"implementations","path":"Assets/Player.cs","wait_for_ready_ms":30000}
+[IMPL] Assets/Player.cs:5 | T:Thing#02fcce | public class Thing : IThing
+
+### find_references {"column":17,"line":7,"path":"Assets/Player.cs","wait_for_ready_ms":30000}
+[DEF] Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do() {}
+[CALL] Assets/Player.cs:18 | M:Player.Update()#470cf6 | thing.Do();
+[CALL] Assets/Player.cs:20 | M:Player.Update()#470cf6 | new Thing().Do();
+
+### get_outline {"include_fields":true,"path":"Assets"}
+# Assets/A.cs (file_hash=73b7b0f4)
+L2-L5 | T:A#0d9838 | public class A
+  L4-L4 | M:A.M()#09dc3a | public void M()
+# Assets/B.cs (file_hash=8f71a08c)
+L1-L7 | T:B#b0529c | public class B
+  L3-L6 | M:B.N()#2e4ea0 | void N()
+# Assets/Engine/Engine.cs (file_hash=a8405d69)
+L3-L3 | T:UnityEngine.Object#1f6400 | public class Object
+L4-L4 | T:UnityEngine.MonoBehaviour#6cd32c | public class MonoBehaviour : Object
+L5-L5 | T:UnityEngine.SerializeField#86ee98 | public sealed class SerializeField : System.Attribute
+# Assets/Player.cs (file_hash=cb61f317)
+L3-L3 | T:IThing#643595 | public interface IThing
+  L3-L3 | M:IThing.Do()#8664f4 | void Do()
+L5-L8 | T:Thing#02fcce | public class Thing : IThing
+  L7-L7 | M:Thing.Do()#d9485a | public void Do()
+L10-L23 | T:Player#38f0ef | public class Player : MonoBehaviour
+  L12-L12 | F:Player.hp#58ba94 | [SerializeField] int hp
+  L13-L13 | F:Player.thing#136d43 | IThing thing
+  L15-L22 | M:Player.Update()#470cf6 | void Update()
+
+### search_symbols {"query":"Do"}
+Assets/Player.cs:3 | M:IThing.Do()#8664f4 | void Do()
+Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do()
+
+### search_pattern {"pattern":"Do\\(\\)"}
+Assets/Player.cs:3 | M:IThing.Do()#8664f4 | public interface IThing { void Do(); }
+Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do() {}
+Assets/Player.cs:18 | M:Player.Update()#470cf6 | thing.Do();
+Assets/Player.cs:20 | M:Player.Update()#470cf6 | new Thing().Do();
+
