@@ -48,6 +48,21 @@ claude mcp add csharp-mcp -- /Users/you/.cargo/bin/csharp-mcp
 
 起動直後は、裏ですべての .cs を解析しています。ファイル数が多いと数秒かかることがあります（かかった時間は起動ログに出ます）。2 回目以降は、変わったファイルだけを解析し直します。
 
+### find_references に [STATUS:LOADING_FALLBACK] が付く
+
+第2層（C# のワーカー）が答えられず、識別子の一致で近似しています。`reason` に理由が入ります。
+
+| `reason` | 対処 |
+| :--- | :--- |
+| `no C# worker is running` | ワーカーが見つからないか、起動できませんでした。[ワーカーを入れる](getting-started.md#ワーカーを入れるfind_references-を使うとき) の手順で入れ、`--worker` のパスが実行ファイル（`.dll` ではない）を指しているか確かめます |
+| `C# worker exited: ...` | ワーカーが途中で終了しました。.NET 10 のランタイムが入っているか（`dotnet --list-runtimes`）を確かめ、MCP サーバーを起動し直します |
+| `semantic layer is still loading` | 読み込み中です。少し待って呼び直すか、`wait_for_ready_ms` を大きくします（最大 30000） |
+| `semantic layer failed to load: no .csproj found ...` | Unity で **Preferences > External Tools > Regenerate project files** を実行してから、MCP サーバーを起動し直します |
+| `semantic layer cannot answer: ...` | そのファイルがワーカーの読み込んだプロジェクトにない（Unity が csproj に入れないパッケージなど）か、その位置にシンボルが見つかりません。近似の結果を使ってください |
+| `C# worker did not answer in time` | ワーカーが 30 秒以内に答えませんでした。呼び直しても同じなら、近似の結果を使ってください |
+
+ワーカーの状態は、ログの `worker state:` の行でも分かります（`Ready`、`Degraded`、`Failed`）。ワーカーが見つからないときは `no C# worker found; semantic tools are disabled` と出ます。
+
 ### edit_symbol が拒否される
 
 エラーメッセージに理由が書いてあります。

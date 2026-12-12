@@ -4,11 +4,11 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 
 - 対象: C# のみ / Unity プロジェクトのみ
 - 対応 OS: macOS / Windows
-- 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）。参照検索と診断（第2層）は C#（Roslyn）のワーカーとして今後追加します
+- 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）。参照検索（第2層）は C#（Roslyn）のワーカーで、別に入れます
 
 ファイルを丸ごと読ませる代わりに、「型とメンバーの一覧」→「必要なメンバーの本文だけ」→「メンバー単位の書き換え」と進めるので、エージェントが読むトークンを大きく減らせます。
 
-## できること（Phase 1）
+## できること
 
 | ツール | 内容 |
 | :--- | :--- |
@@ -17,9 +17,9 @@ Unity プロジェクトの C# コードを、AI コーディングエージェ�
 | `get_outline` | ファイルやフォルダの型・メンバーの一覧（行番号・アンカー・1 行のシグネチャ） |
 | `get_symbol_body` | 指定したメンバーの本文だけを返す |
 | `edit_symbol` | メンバー単位の書き換え（本文の置き換え・挿入・削除・using 追加）。改行コード・BOM・インデントを保ち、構文エラーになる編集は書き込まない |
-| `find_references` | 参照・呼び出し・書き込み・実装を探す（第2層の C# ワーカーが必要。読み込み中やワーカーがないときは識別子の一致で近似）。Phase 2 で開発中 |
+| `find_references` | 参照・呼び出し・書き込み・実装を探す（第2層の C# ワーカーが必要。読み込み中やワーカーがないときは識別子の一致で近似） |
 
-`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。参照検索（`find_references`）は Phase 2 で開発中、コンパイル診断（`get_diagnostics`）は Phase 3 で追加予定です。
+`#if UNITY_EDITOR` などの条件付きコードには `[#if UNITY_EDITOR]` の注記が付きます。コンパイル診断（`get_diagnostics`）は今後追加する予定です。
 
 ## はじめかた
 
@@ -30,6 +30,19 @@ cargo install --locked --git https://github.com/chinpanGX/csharp-mcp csharp-mcp
 # Unity プロジェクトのフォルダで Claude Code に登録
 cd /path/to/YourUnityProject
 claude mcp add csharp-mcp -- csharp-mcp
+```
+
+ここまでで、`find_references` 以外のツールが使えます。`find_references` を正確な結果で使うには、C# のワーカーも入れます（.NET 10 SDK が必要）。
+
+```sh
+git clone https://github.com/chinpanGX/csharp-mcp
+cd csharp-mcp
+dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
+
+# ワーカーの場所を付けて登録し直す（Windows では csharp-mcp-worker.exe）
+cd /path/to/YourUnityProject
+claude mcp remove csharp-mcp
+claude mcp add csharp-mcp -- csharp-mcp --worker /path/to/csharp-mcp/target/worker/csharp-mcp-worker
 ```
 
 詳しくは次のドキュメントを見てください。
@@ -45,20 +58,14 @@ claude mcp add csharp-mcp -- csharp-mcp
 | `crates/csharp-mcp` | MCP サーバー本体 |
 | `crates/csharp-mcp-syntax` | 第1層: `#if` 処理、tree-sitter パース、シンボル抽出とアンカー ID |
 | `crates/parse-survey` | 検証ツール（コーパスの構文エラー率と速度を測る） |
+| `worker/CSharpMcp.Worker` | 第2層: C#（Roslyn）のワーカー。csproj の読み込みと参照検索 |
 | `spikes/RoslynUnityProbe` | 検証ツール（Roslyn で Unity の csproj を読む） |
+| `bench/` | Serena を基準線にしたベンチマーク（[定義と実行のしかた](docs/benchmark.md)） |
 | `docs/` | 利用者向けドキュメントと検証結果 |
 
 ## 開発
 
-```sh
-cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
-cargo test --all
-dotnet build spikes/RoslynUnityProbe -c Release
-bash tests/hooks/guard-git.test.sh
-```
-
-進め方とルールは [CLAUDE.md](CLAUDE.md) にあります。
+CI と同じ確認のコマンド、進め方、ルールは [CLAUDE.md](CLAUDE.md) にあります。
 
 ## License
 
