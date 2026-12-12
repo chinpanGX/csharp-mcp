@@ -137,9 +137,24 @@ public class DotnetWorkspaceTests(DotnetWorkspaceTests.Restored restored) : ICla
         var bytes = File.ReadAllBytes(P.Full("App/Utf8.cs"));
         var inside = bytes.AsSpan().IndexOf("日"u8) + 1;
 
-        // 文字の途中は、文字コードの例外(InternalError)ではなく、要求の誤りとして返す
-        await Assert.ThrowsAsync<RpcException>(() =>
+        // 文字の途中は、文字コードの例外(InternalError)や、次の文字に寄せた答えではなく、要求の誤りとして返す
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
             host.FindReferencesAsync("App/Utf8.cs", 1, 1, "all", CancellationToken.None, byteOffset: inside));
+
+        Assert.Equal(RpcException.InvalidParams, e.Code);
+        Assert.Contains("inside a character", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FilesOfSeveralTargetsAreCountedOnce()
+    {
+        var host = new WorkspaceHost();
+
+        var status = host.LoadDotnet(P.Root, [DotnetProbe.Slnx]);
+
+        var paths = host.Solution!.Projects.SelectMany(p => p.Documents).Select(d => d.FilePath).Distinct().Count();
+        Assert.True(paths < host.Solution.Projects.Sum(p => p.DocumentIds.Count)); // Lib は net8.0 と net10.0 で同じファイルを持つ
+        Assert.Equal(paths, status.Documents);
     }
 
     [Fact]
@@ -172,8 +187,89 @@ public class DotnetWorkspaceFailureTests
 
         Assert.Equal("degraded", status.State);
         Assert.Contains("dotnet restore", status.Message, StringComparison.Ordinal);
-        Assert.Contains(status.Warnings, w => w.Contains("Lib(net8.0)", StringComparison.Ordinal));
+        // ターゲットが 2 つの Lib も、csproj ごとに 1 回だけ知らせる
+        Assert.Single(status.Warnings, w => w.StartsWith("Lib ", StringComparison.Ordinal));
         Assert.NotNull(host.Solution);
+    }
+
+    [Fact]
+    public async Task CancellingTheLoadStopsADesignTimeBuildThatHangs()
+    {
+        using var p = DotnetProbe.Create(restore: false);
+        p.WriteHangingProject();
+        var host = new WorkspaceHost();
+        using var cts = new CancellationTokenSource();
+        var load = Task.Run(() => host.LoadDotnet(p.Root, [DotnetProbe.HangPath], cts.Token));
+        await p.WaitUntilHungAsync();
+
+        cts.Cancel();
+
+        // 取り消さなければ 5 分止まる
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.Null(host.Solution);
+    }
+
+    [Fact]
+    public async Task FileThatComesBackAfterBeingDeletedIsFoundAgain()
+    {
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        var original = File.ReadAllText(p.Full("Lib/Base.cs"));
+        File.Delete(p.Full("Lib/Base.cs"));
+        host.FilesChanged(["Lib/Base.cs"]);
+        Assert.DoesNotContain(host.Solution!.Projects.SelectMany(x => x.Documents), d => d.Name == "Base.cs");
+
+        // git stash と stash pop、ブランチの切り替えなど
+        p.Write("Lib/Base.cs", original.Replace("class Base", "class Base /* back */", StringComparison.Ordinal));
+        host.FilesChanged(["Lib/Base.cs"]);
+
+        var documents = host.Solution!.Projects.SelectMany(x => x.Documents).Where(d => d.Name == "Base.cs").ToList();
+        Assert.Equal(2, documents.Count); // net8.0 と net10.0 の両方に戻る
+        foreach (var d in documents)
+        {
+            Assert.Contains("/* back */", (await d.GetTextAsync()).ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task ByteOffsetWorksInAFileWithBomAndAnInvalidByte()
+    {
+        using var p = DotnetProbe.Create();
+        // BOM 付き UTF-8 に、UTF-8 として正しくないバイト(0xFF)が 1 つある。読み込みでは U+FFFD に置き換わる
+        byte[] content = [0xEF, 0xBB, 0xBF, .. "namespace App;\npublic static class Bad\n{\n    /* "u8, 0xFF, .. " */ public static int Odd() => 1;\n}\n"u8];
+        File.WriteAllBytes(p.Full("App/Bad.cs"), content);
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        var offset = content.AsSpan().IndexOf("Odd()"u8);
+
+        var result = await host.FindReferencesAsync("App/Bad.cs", 1, 1, "all", CancellationToken.None, byteOffset: offset);
+
+        Assert.Equal("Odd", result.Symbol.Name);
+        // BOM の途中は、文字の途中と同じく要求の誤り
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            host.FindReferencesAsync("App/Bad.cs", 1, 1, "all", CancellationToken.None, byteOffset: 1));
+        Assert.Equal(RpcException.InvalidParams, e.Code);
+    }
+
+    [Fact]
+    public async Task ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused()
+    {
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        // 本文は最初に使うときにディスクから読まれる。一度検索して読ませておく
+        var before = File.ReadAllBytes(p.Full("App/Utf8.cs")).AsSpan().IndexOf("Count()"u8);
+        await host.FindReferencesAsync("App/Utf8.cs", 1, 1, "all", CancellationToken.None, byteOffset: before);
+        // 保存した直後で、filesChanged がまだ届いていない。ディスクのバイト位置を、読み込み済みの古い本文に当てはめると、別のシンボルになる
+        p.Write("App/Utf8.cs", "// added\n" + File.ReadAllText(p.Full("App/Utf8.cs")));
+        var offset = File.ReadAllBytes(p.Full("App/Utf8.cs")).AsSpan().IndexOf("Count()"u8);
+
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            host.FindReferencesAsync("App/Utf8.cs", 1, 1, "all", CancellationToken.None, byteOffset: offset));
+
+        Assert.Equal(RpcException.RequestFailed, e.Code);
+        Assert.Contains("changed on disk", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -22,7 +22,10 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     readonly CancellationTokenSource _stopping = new();
 
     /// <summary><c>initialize</c> で決めた読み込み方。<c>reload</c> でも同じものを使う。</summary>
-    Func<LoadStatus>? _load;
+    Func<CancellationToken, LoadStatus>? _load;
+
+    /// <summary>いちばん新しい読み込み(列で待っているものを含む)の取り消し。新しい読み込みが来たら、前のものは取り消す。</summary>
+    CancellationTokenSource? _loading;
 
     /// <summary>このワーカーが読めるプロジェクトの種類。Rust はこれを見て、古いワーカーと組み合わせていないかを確かめる。</summary>
     static readonly string[] s_kinds = ["unity", "dotnet"];
@@ -69,6 +72,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
         finally
         {
             await _stopping.CancelAsync();
+            Volatile.Read(ref _loading)?.Cancel();
         }
     }
 
@@ -138,9 +142,9 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             throw new RpcException(RpcException.InvalidParams, $"root does not exist: {root}");
         }
         var kind = GetString(parameters, "kind") ?? "unity"; // kind のない古い Rust は Unity
-        Func<LoadStatus> load = kind switch
+        Func<CancellationToken, LoadStatus> load = kind switch
         {
-            "unity" => () => _host.Load(root),
+            "unity" => _ => _host.Load(root),
             "dotnet" => DotnetLoad(root, parameters),
             _ => throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use {string.Join(" or ", s_kinds)})"),
         };
@@ -152,7 +156,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
     }
 
     /// <summary>入口は Rust が決める。ソリューションなら 1 つだけ、そうでなければ csproj のいくつか。</summary>
-    Func<LoadStatus> DotnetLoad(string root, JsonObject parameters)
+    Func<CancellationToken, LoadStatus> DotnetLoad(string root, JsonObject parameters)
     {
         var entries = (parameters["entries"] as JsonArray ?? [])
             .Select(e => e is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
@@ -166,17 +170,33 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             throw new RpcException(RpcException.InvalidParams, "a solution must be the only entry");
         }
         var paths = entries.Select(e => e!).ToList();
-        return () => _host.LoadDotnet(root, paths);
+        return ct => _host.LoadDotnet(root, paths, ct);
     }
 
-    void EnqueueLoad(Func<LoadStatus> load) =>
+    /// <summary>
+    /// 読み込みを列に並べる。前の読み込みがまだ終わっていなければ取り消す(リポジトリの target が止まっていても、
+    /// csproj を直して reload が届けば抜け出せるように。IDE でプロジェクトを開き直すのと同じ)。
+    /// 取り消した読み込みは状態を変えず、status も送らない。
+    /// </summary>
+    void EnqueueLoad(Func<CancellationToken, LoadStatus> load)
+    {
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _loading, cts)?.Cancel();
         _host.Enqueue(() =>
         {
+            if (cts.IsCancellationRequested || _stopping.IsCancellationRequested)
+            {
+                return;
+            }
             WriteStatusAsync(new LoadStatus("loading", 0, 0, 0, [])).GetAwaiter().GetResult();
             LoadStatus status;
             try
             {
-                status = load();
+                status = load(cts.Token);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception e)
             {
@@ -185,6 +205,7 @@ public sealed class WorkerServer(TextReader input, TextWriter output)
             }
             WriteStatusAsync(status).GetAwaiter().GetResult();
         }, "load");
+    }
 
     async Task<object> FindReferencesAsync(JsonObject parameters)
     {

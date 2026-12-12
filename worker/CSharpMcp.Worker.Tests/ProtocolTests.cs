@@ -268,6 +268,38 @@ public class ProtocolTests
         await run.WaitAsync(Timeout);
     }
 
+    [Fact]
+    public async Task ReloadCancelsALoadThatHangs()
+    {
+        using var p = DotnetProbe.Create(restore: false);
+        p.WriteHangingProject();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["root"] = p.Root,
+                ["kind"] = "dotnet",
+                ["entries"] = new JsonArray(DotnetProbe.HangPath),
+            },
+        }.ToJsonString());
+        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        await p.WaitUntilHungAsync();
+
+        // 利用者が target を直した(csproj が変わって reload が届いた)。止まっている読み込みを待たずに、読み直す。
+        // go は書かない(書くと、止まっている読み込みが自分で終わってしまい、取り消しを確かめられない)
+        p.Write(DotnetProbe.HangPath, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
+
+        var done = await output.ReadUntilAsync(m => State(m) is "ready" or "degraded" or "failed");
+        Assert.Equal(1, (int?)done["params"]?["projects"]); // restore していないので degraded でもよい
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
     [Theory]
     [InlineData("""{"kind":"vb"}""", "unknown kind")]
     [InlineData("""{"kind":"dotnet"}""", "entries")]

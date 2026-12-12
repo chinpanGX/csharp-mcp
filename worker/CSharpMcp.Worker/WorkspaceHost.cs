@@ -46,6 +46,9 @@ public sealed class WorkspaceHost
     /// <summary>csproj になく、<see cref="FilesChanged"/> で暫定的に足したファイル（ルートからの相対）。</summary>
     readonly HashSet<string> _looseFiles = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>.NET で、ディスクから消えたのでプロジェクトから外したファイル(フルパス)と、入っていたプロジェクト。戻ってきたら入れ直す。</summary>
+    readonly Dictionary<string, ProjectId[]> _removedDotnetFiles = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>読み込み済みならそのときのソリューション。まだなら null。</summary>
     public Solution? Solution => Volatile.Read(ref _state)?.Solution;
 
@@ -97,13 +100,13 @@ public sealed class WorkspaceHost
     /// .NET のプロジェクトを入口(ソリューション、または csproj のいくつか)から <c>MSBuildWorkspace</c> で読む。
     /// 読み直しで失敗したときは、前のワークスペースを使い続ける。
     /// </summary>
-    public LoadStatus LoadDotnet(string root, IReadOnlyList<string> entries)
+    public LoadStatus LoadDotnet(string root, IReadOnlyList<string> entries, CancellationToken ct = default)
     {
         lock (_writeGate)
         {
             root = Path.GetFullPath(root);
             var previous = _state;
-            var (solution, status) = DotnetLoader.Load(root, entries);
+            var (solution, status) = DotnetLoader.Load(root, entries, ct);
             if (solution is null)
             {
                 return previous is null
@@ -111,12 +114,13 @@ public sealed class WorkspaceHost
                     : new LoadStatus(
                         "degraded",
                         previous.Solution.ProjectIds.Count,
-                        CountDocuments(previous.Solution),
+                        DotnetLoader.CountFiles(previous.Solution),
                         0,
                         [$"reload failed ({status.Message}); still using the previous projects"]);
             }
             Volatile.Write(ref _state, new State(solution, root, null, status, Dotnet: true));
             _looseFiles.Clear();
+            _removedDotnetFiles.Clear();
             return status;
         }
     }
@@ -416,9 +420,24 @@ public sealed class WorkspaceHost
                 {
                     if (existing.Count > 0)
                     {
+                        if (!exists && state.Dotnet)
+                        {
+                            _removedDotnetFiles[full] = [.. existing.Select(id => id.ProjectId)];
+                        }
                         solution = exists
                             ? existing.Aggregate(solution, (s, id) => s.WithDocumentText(id, Text()))
                             : solution.RemoveDocuments([.. existing]);
+                    }
+                    else if (exists && state.Dotnet && _removedDotnetFiles.TryGetValue(full, out var projects))
+                    {
+                        // 消えて戻ったファイル(git stash と stash pop、ブランチの切り替えなど)は、元のプロジェクトに戻す。
+                        // 読めなかったら(ロック中など)記録を残し、次の変更で入れ直す
+                        var text = Text();
+                        foreach (var id in projects.Where(id => solution.ContainsProject(id)))
+                        {
+                            solution = solution.AddDocument(CreateDocument(id, full, text));
+                        }
+                        _removedDotnetFiles.Remove(full);
                     }
                     // shortcut: .NET の新しいファイルはまだ入れない(csproj の既定の取り込みを見て入れるのは、次の段階)
                     else if (exists && IsSource(full) && !state.Dotnet)
@@ -636,15 +655,32 @@ public sealed class WorkspaceHost
         {
             throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is out of range (0-{bytes.Length})");
         }
-        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。文字の途中を指されたときに例外を出さないよう、置き換えで数える
-        var encoding = Encoding.GetEncoding(
-            (text.Encoding ?? Encoding.UTF8).CodePage, EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback);
-        var preamble = (text.Encoding ?? Encoding.UTF8).GetPreamble();
-        var skip = bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
-        var position = encoding.GetCharCount(bytes, skip, Math.Max(0, offset - skip));
-        if (position > text.Length)
+        // BOM のない UTF-8 は、正しくないバイトで例外を投げる設定で読まれている。例外を出さないよう、そのときだけ U+FFFD に置き換えて数える
+        // (ほかは読んだときと同じ置き換えのまま。違う置き換えにすると、下の比較で本文が違うと誤る)。
+        // 複製して設定を変える(コードページの番号から作り直すと、その文字コードが登録されているかに左右される)
+        var loaded = text.Encoding ?? Encoding.UTF8;
+        var encoding = (Encoding)loaded.Clone();
+        if (loaded.DecoderFallback is DecoderExceptionFallback)
         {
-            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is past the loaded text of {path}");
+            encoding.DecoderFallback = new DecoderReplacementFallback("\uFFFD");
+        }
+        var preamble = loaded.GetPreamble();
+        var skip = bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
+        if (offset > 0 && offset < skip)
+        {
+            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is inside the byte order mark of {path}");
+        }
+        // Rust はディスクのバイトで位置を出す。読み込み済みの本文が古い(filesChanged がまだ届いていない)と、別のシンボルを指してしまう
+        if (!text.ContentEquals(SourceText.From(encoding.GetString(bytes, skip, bytes.Length - skip))))
+        {
+            throw new RpcException(RpcException.RequestFailed, $"{path} changed on disk after it was read; retry when the change has been read");
+        }
+        var length = Math.Max(0, offset - skip);
+        var position = encoding.GetDecoder().GetCharCount(bytes, skip, length, flush: false);
+        // 文字の途中なら、残りのバイトが文字にならずに残る(置き換えで数えると、1 文字多くなる)
+        if (position != encoding.GetCharCount(bytes, skip, length))
+        {
+            throw new RpcException(RpcException.InvalidParams, $"byteOffset {offset} is inside a character of {path}");
         }
         var at = text.Lines.GetLinePosition(position);
         return (at.Line + 1, at.Character + 1);
