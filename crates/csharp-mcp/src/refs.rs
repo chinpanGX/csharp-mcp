@@ -999,7 +999,11 @@ mod tests {
                 .unwrap()
                 .starts_with("[NOTE:NOT_IN_PROJECT")
         );
-        assert!(ws.defines_for(&d.path().join("App/Late.cs")).contains("X"));
+        // ルートは正規化したもの(CI の一時フォルダは /private/var や短い名前のことがある)
+        assert!(
+            ws.defines_for(&ctx.guard.root().join("App/Late.cs"))
+                .contains("X")
+        );
         assert_eq!(ws.note_for("App/Late.cs"), None);
     }
 
