@@ -636,7 +636,7 @@ public sealed class WorkspaceHost
         {
             (line, column) = await PositionOfByteOffsetAsync(state, path, offset, ct);
         }
-        return await ReferenceFinder.FindAsync(state.Root, state.Solution, path, line, column, kind, ct);
+        return await ReferenceFinder.FindAsync(state.Root, state.Solution, path, line, column, kind, ct, state.Dotnet);
     }
 
     /// <summary>

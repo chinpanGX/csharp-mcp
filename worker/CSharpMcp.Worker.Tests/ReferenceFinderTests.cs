@@ -325,4 +325,34 @@ public class ReferenceFinderTests : IDisposable
             new WorkspaceHost().FindReferencesAsync(Sample.PlayerPath, 1, 1, "all", CancellationToken.None));
         Assert.Equal(RpcException.NotReady, e.Code);
     }
+
+    [Fact]
+    public async Task UnityUsesOnlyTheFirstProjectOfAFileThatSeveralProjectsCompile()
+    {
+        // "Player projects" を有効にすると、Unity は同じファイルを Assembly-CSharp と Assembly-CSharp.Player の両方に入れる。
+        // .NET のように全プロジェクトのシンボルを起点にすると Unity の結果が変わるので、実規模で比べるまでは今のまま
+        // (名前順で最初のプロジェクトだけを使う)にしておく
+        using var p = new FakeUnityProject();
+        p.Write("Assets/Both.cs", """
+            public class Both
+            {
+            #if UNITY_EDITOR
+                public void EditorOnly() { }
+            #else
+                public void PlayerOnly() { }
+            #endif
+            }
+            """);
+        p.Csproj("Assembly-CSharp", ["Assets/Both.cs"]);
+        p.Csproj("Assembly-CSharp.Player", ["Assets/Both.cs"], defines: "DEBUG;TRACE");
+        var host = new WorkspaceHost();
+        host.Load(p.Root);
+
+        var (line, column) = p.Locate("Assets/Both.cs", "PlayerOnly");
+        var e = await Assert.ThrowsAsync<RpcException>(() =>
+            host.FindReferencesAsync("Assets/Both.cs", line, column, "all", CancellationToken.None));
+
+        Assert.Equal(RpcException.RequestFailed, e.Code);
+        Assert.Contains("no symbol", e.Message, StringComparison.Ordinal);
+    }
 }

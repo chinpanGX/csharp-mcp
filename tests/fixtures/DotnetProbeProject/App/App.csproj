@@ -6,4 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../Lib/Lib.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- obj/ の GlobalUsings.g.cs に Lib.Base への参照ができる(生成ファイルの中の参照を結果から外すことを確かめる) -->
+    <Using Include="Lib.Base" Alias="BaseAlias" />
+  </ItemGroup>
 </Project>

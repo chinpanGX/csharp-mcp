@@ -168,6 +168,9 @@ public class ProtocolTests
         Assert.Contains("def", kinds);
         Assert.Contains("write", kinds);
         Assert.Contains("read", kinds);
+        // Rust(C2)が見出し行に使う。名前を変えるときは Rust もそろえる
+        Assert.Equal(0, (int?)res["result"]!["outsideRoot"]);
+        Assert.Equal(0, (int?)res["result"]!["generatedExcluded"]);
         input.EndInput();
         await run.WaitAsync(Timeout);
     }

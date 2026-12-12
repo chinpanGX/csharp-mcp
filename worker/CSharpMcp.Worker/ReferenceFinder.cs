@@ -21,7 +21,13 @@ public sealed record SymbolSummary(
 /// </summary>
 public sealed record ReferenceItem(string Path, int Line, int Column, string Kind);
 
-public sealed record FindReferencesResult(SymbolSummary Symbol, IReadOnlyList<ReferenceItem> References);
+/// <param name="OutsideRoot">ルートの外の文書にあったので外した位置の数。</param>
+/// <param name="GeneratedExcluded">.NET で、<c>obj/</c> の下の生成ファイルにあったので外した位置の数。</param>
+public sealed record FindReferencesResult(
+    SymbolSummary Symbol,
+    IReadOnlyList<ReferenceItem> References,
+    int OutsideRoot = 0,
+    int GeneratedExcluded = 0);
 
 internal static class ReferenceFinder
 {
@@ -43,16 +49,23 @@ internal static class ReferenceFinder
         "OnBeforeTransformParentChanged", "OnDidApplyAnimationProperties",
     ];
 
+    /// <param name="dotnet">.NET のプロジェクトなら true。起点をすべてのターゲットで探し、<c>obj/</c> の下の生成ファイルの中の位置を外す。</param>
     public static async Task<FindReferencesResult> FindAsync(
-        string root, Solution solution, string path, int line, int column, string kind, CancellationToken ct)
+        string root, Solution solution, string path, int line, int column, string kind, CancellationToken ct, bool dotnet = false)
     {
         if (!s_kinds.Contains(kind))
         {
             throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use all, implementations, calls or writes)");
         }
-        var document = WorkspaceHost.FindDocuments(solution, WorkspaceHost.FullPath(root, path)).FirstOrDefault()
-            ?? throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
-        var text = await document.GetTextAsync(ct);
+        // ターゲットが複数のプロジェクトでは、同じファイルがターゲットごとのドキュメントになる。
+        // Unity でも "Player projects" を有効にすると同じファイルが 2 つのプロジェクトに入るが、結果が変わるので、
+        // 実規模で比べるまでは今までどおり最初のドキュメントだけを使う
+        var documents = WorkspaceHost.FindDocuments(solution, WorkspaceHost.FullPath(root, path)).Take(dotnet ? int.MaxValue : 1).ToList();
+        if (documents.Count == 0)
+        {
+            throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
+        }
+        var text = await documents[0].GetTextAsync(ct);
         if (line < 1 || line > text.Lines.Count)
         {
             throw new RpcException(RpcException.InvalidParams, $"line {line} is out of range (1-{text.Lines.Count})");
@@ -63,18 +76,45 @@ internal static class ReferenceFinder
             throw new RpcException(RpcException.InvalidParams, $"column {column} is out of range on line {line}");
         }
         var position = textLine.Start + column - 1;
-        var symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, ct)
-            ?? throw new RpcException(RpcException.RequestFailed, $"no symbol at {path}:{line}:{column}");
+        // ドキュメントごとにシンボルを探し、見つかったものをすべて起点にする。#if で一部のターゲットにしかないシンボルも見つかり、
+        // 階層をたどる API(FindOverridesAsync など)がほかのターゲットに広がらない分も補える
+        var symbols = new List<ISymbol>();
+        foreach (var document in documents)
+        {
+            if (await SymbolFinder.FindSymbolAtPositionAsync(document, position, ct) is { } found)
+            {
+                symbols.Add(found);
+            }
+        }
+        if (symbols.Count == 0)
+        {
+            throw new RpcException(RpcException.RequestFailed, $"no symbol at {path}:{line}:{column}");
+        }
+        var symbol = symbols[0];
 
         // 同じ位置は 1 件にまとめる（例: new Enemy() は型の参照でもコンストラクタの呼び出しでもある）。
         var results = new Dictionary<(string Path, int Line, int Column), string>();
+        var outsideRoot = new HashSet<(string, int, int)>();
+        var generated = new HashSet<(string, int, int)>();
         void Add(Location location, string k)
         {
-            if (!location.IsInSource || WorkspaceHost.RelativePath(root, location.SourceTree?.FilePath) is not { } rel)
+            // ソースジェネレーターの出力は、プロジェクトのドキュメントではない(ディスクにないこともある)ので返さない
+            if (!location.IsInSource || location.SourceTree?.FilePath is not { } file || !solution.GetDocumentIdsWithFilePath(file).Any())
             {
-                return; // ソースジェネレーターの出力などは返さない
+                return;
             }
             var start = location.GetLineSpan().StartLinePosition;
+            if (WorkspaceHost.RelativePath(root, file) is not { } rel)
+            {
+                outsideRoot.Add((file, start.Line, start.Character));
+                return;
+            }
+            // 構文の層と同じく、obj/ の下の生成物(GlobalUsings.g.cs など)は返さない。Unity では今のまま
+            if (dotnet && rel.Split('/').SkipLast(1).Contains("obj", StringComparer.Ordinal))
+            {
+                generated.Add((rel, start.Line, start.Character));
+                return;
+            }
             var key = (rel, start.Line + 1, start.Character + 1);
             if (!results.TryGetValue(key, out var existing) || Priority(k) < Priority(existing))
             {
@@ -91,7 +131,7 @@ internal static class ReferenceFinder
 
         if (kind == "all")
         {
-            foreach (var location in symbol.Locations)
+            foreach (var location in symbols.SelectMany(s => s.Locations))
             {
                 Add(location, "def");
             }
@@ -99,10 +139,20 @@ internal static class ReferenceFinder
 
         if (kind != "implementations")
         {
-            var related = await RelatedSymbolsAsync(symbol, solution, ct);
-            var references = SpreadsThroughHierarchy(symbol, related)
+            // 関連するシンボルは起点ごとに求めて合わせる。参照の検索はもともとほかのターゲットにも広がるので、
+            // 名前で探すときは合わせた集まりで 1 回だけ行う。Roslyn で探すときは、キーの違う起点ごとに行う
+            // (ターゲットごとにオーバーロードの解決が違うなど、同じ位置が別のシンボルになることがある)
+            var related = new Dictionary<object, ISymbol>();
+            foreach (var s in symbols)
+            {
+                foreach (var (key, r) in await RelatedSymbolsAsync(s, solution, ct))
+                {
+                    related.TryAdd(key, r);
+                }
+            }
+            var references = symbols.Any(s => SpreadsThroughHierarchy(s, related))
                 ? await FindByNameAsync(symbol, related, solution, ct)
-                : await FindWithRoslynAsync(symbol, related, solution, ct);
+                : await FindEachWithRoslynAsync(symbols, related, solution, ct);
             foreach (var (location, k) in references)
             {
                 if (Wanted(k))
@@ -114,11 +164,14 @@ internal static class ReferenceFinder
 
         if (kind is "all" or "implementations")
         {
-            foreach (var impl in await FindImplementationsAsync(symbol, solution, ct))
+            foreach (var s in symbols)
             {
-                foreach (var location in impl.Locations)
+                foreach (var impl in await FindImplementationsAsync(s, solution, ct))
                 {
-                    Add(location, "impl");
+                    foreach (var location in impl.Locations)
+                    {
+                        Add(location, "impl");
+                    }
                 }
             }
         }
@@ -129,7 +182,18 @@ internal static class ReferenceFinder
             .ThenBy(r => r.Line)
             .ThenBy(r => r.Column)
             .ToList();
-        return new FindReferencesResult(Summarize(symbol), sorted);
+        return new FindReferencesResult(Summarize(symbol), sorted, outsideRoot.Count, generated.Count);
+    }
+
+    static async Task<IReadOnlyCollection<(Location Location, string Kind)>> FindEachWithRoslynAsync(
+        List<ISymbol> symbols, Dictionary<object, ISymbol> related, Solution solution, CancellationToken ct)
+    {
+        var found = new List<(Location, string)>();
+        foreach (var s in symbols.DistinctBy(Key))
+        {
+            found.AddRange(await FindWithRoslynAsync(s, related, solution, ct));
+        }
+        return found;
     }
 
     /// <summary>同じ位置に複数の種類があるとき、小さいほうを残す。</summary>
