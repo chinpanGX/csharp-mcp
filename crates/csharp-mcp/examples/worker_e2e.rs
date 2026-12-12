@@ -2,13 +2,14 @@
 //!
 //! 使い方: cargo run -p csharp-mcp --example worker_e2e -- <ワーカーのフォルダ> <csharp-mcp の実行ファイル>
 //!
-//! .NET ランタイムの DLL を参照する小さな Unity 形式のプロジェクトを一時フォルダに作り、
-//! csharp-mcp を `--worker` 付きで起動して、MCP で find_references を呼ぶ。
+//! .NET ランタイムの DLL を参照する小さな Unity のプロジェクトを一時フォルダに作り、
+//! csharp-mcp を `--worker` 付きで起動して、MCP でツールを呼ぶ。
+//! 出力(見出し行を含む)は期待値のファイルと比べ、Unity での結果が変わらないことを確かめる。
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -17,10 +18,114 @@ use serde_json::{Value, json};
 const A: &str = "\u{feff}// 日本語のコメント\r\npublic class A\r\n{\r\n    /* 体力 */ public void M() {}\r\n}\r\n";
 const B: &str = "public class B\n{\n    void N()\n    {\n        new A().M();\n    }\n}\n";
 
-/// Unity 特有の見出し行(メッセージメソッド、シリアライズされるフィールド)と、実装の検索を出すためのコード。
 /// UnityEngine の型は、DLL の代わりにソースで置く。
-const ENGINE: &str = "namespace UnityEngine\n{\n    public class Object {}\n    public class MonoBehaviour : Object {}\n    public sealed class SerializeField : System.Attribute {}\n}\n";
-const PLAYER: &str = "using UnityEngine;\n\npublic interface IThing { void Do(); }\n\npublic class Thing : IThing\n{\n    public void Do() {}\n}\n\npublic class Player : MonoBehaviour\n{\n    [SerializeField] int hp;\n    IThing thing;\n\n    void Update()\n    {\n        hp++;\n        thing.Do();\n#if UNITY_EDITOR\n        new Thing().Do();\n#endif\n    }\n}\n";
+const ENGINE: &str = "namespace UnityEngine\n{\n    public class Object {}\n    public class MonoBehaviour : Object {}\n    public class ScriptableObject : Object {}\n    public sealed class SerializeField : System.Attribute {}\n}\n";
+
+/// Unity 特有の見出し行(メッセージメソッド、シリアライズされるフィールド)、実装の検索、`#if` を出すためのコード。
+const PLAYER: &str = "using UnityEngine;\n\npublic interface IThing { void Do(); }\n\npublic class Thing : IThing\n{\n    public void Do() {}\n}\n\npublic class Player : MonoBehaviour\n{\n    [SerializeField] int hp;\n    IThing thing;\n    public float speed;\n    [System.NonSerialized] public int cache;\n\n    void Update()\n    {\n        hp++;\n        thing.Do();\n        cache = (int)speed;\n#if UNITY_EDITOR\n        new Thing().Do();\n#endif\n    }\n\n#if UNITY_EDITOR\n    void EditorOnly() {}\n#endif\n#if UNITY_IOS\n    void IosOnly() {}\n#endif\n}\n";
+
+/// 見出し行が付く場面と、付かない場面(Unity の型でないもの)。
+const SETTINGS: &str = "using UnityEngine;\n\n[System.Serializable]\npublic class Stats\n{\n    public int level;\n}\n\npublic class Config : ScriptableObject\n{\n    void OnEnable() {}\n}\n\npublic class Plain\n{\n    public int value;\n    void Update() {}\n}\n";
+
+/// (パス、中身、csproj に入れるか)。Packages と Library/PackageCache は検索に出て、
+/// Temp、`~` で終わるフォルダ、`.` で始まるフォルダ、obj は出ない。
+const FILES: &[(&str, &str, bool)] = &[
+    ("Assets/A.cs", A, true),
+    ("Assets/B.cs", B, true),
+    ("Assets/Engine/Engine.cs", ENGINE, true),
+    ("Assets/Player.cs", PLAYER, true),
+    ("Assets/Settings.cs", SETTINGS, true),
+    (
+        "Packages/com.example.x/X.cs",
+        "public class FromPackage { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "Library/PackageCache/com.example.y@1.0.0/Y.cs",
+        "public class FromCache { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "Temp/T.cs",
+        "public class InTemp { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "Assets/Samples~/S.cs",
+        "public class InSamples { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "Assets/.hidden/H.cs",
+        "public class InHidden { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "obj/O.cs",
+        "public class InObj { public void Do() {} }\n",
+        false,
+    ),
+    (
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.0f1\n",
+        false,
+    ),
+];
+
+/// 期待値に入れる呼び出し(ツール、引数)。最初のものは、起動時に 1 回だけ付く見出し行も含む。
+const CALLS: &[(&str, &str)] = &[
+    ("find_references", r#"{"path":"Assets/A.cs","anchor":"M"}"#),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"Update"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"hp"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"speed"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"cache"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"thing"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","anchor":"IThing","kind":"implementations"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Player.cs","line":7,"column":17}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Settings.cs","anchor":"level"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Settings.cs","anchor":"OnEnable"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Settings.cs","anchor":"value"}"#,
+    ),
+    (
+        "find_references",
+        r#"{"path":"Assets/Settings.cs","anchor":"Update"}"#,
+    ),
+    ("get_outline", r#"{"path":"Assets","include_fields":true}"#),
+    ("get_outline", r#"{"path":"Packages"}"#),
+    ("search_symbols", r#"{"query":"Do"}"#),
+    ("search_symbols", r#"{"query":"Only"}"#),
+    ("search_pattern", r#"{"pattern":"Do\\(\\)"}"#),
+    ("search_pattern", r#"{"pattern":"NoSuchText"}"#),
+];
 
 /// Unity での出力(見出し行を含む)の期待値。.NET 対応で Unity の結果が変わらないことを確かめる。
 /// 書き直すときは、環境変数 CSHARP_MCP_UPDATE_EXPECTED=1 を付けて実行する。
@@ -53,12 +158,18 @@ fn run() -> Result<(), String> {
 
     let project = tempfile::tempdir().map_err(|e| e.to_string())?;
     let root = project.path();
-    std::fs::create_dir_all(root.join("Assets")).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("Assets/A.cs"), A).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("Assets/B.cs"), B).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join("Assets/Engine")).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("Assets/Engine/Engine.cs"), ENGINE).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("Assets/Player.cs"), PLAYER).map_err(|e| e.to_string())?;
+    let mut compile = String::new();
+    for (path, text, in_csproj) in FILES {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&file, text).map_err(|e| e.to_string())?;
+        if *in_csproj {
+            compile.push_str(&format!(
+                "    <Compile Include=\"{}\" />\n",
+                path.replace('/', "\\")
+            ));
+        }
+    }
     let mut refs = String::new();
     for dll in runtime_dlls()? {
         refs.push_str(&format!(
@@ -68,7 +179,7 @@ fn run() -> Result<(), String> {
         ));
     }
     let csproj = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <PropertyGroup>\n    <LangVersion>9.0</LangVersion>\n    <AssemblyName>Assembly-CSharp</AssemblyName>\n    <DefineConstants>UNITY_EDITOR</DefineConstants>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Include=\"Assets\\A.cs\" />\n    <Compile Include=\"Assets\\B.cs\" />\n    <Compile Include=\"Assets\\Engine\\Engine.cs\" />\n    <Compile Include=\"Assets\\Player.cs\" />\n  </ItemGroup>\n  <ItemGroup>\n{refs}  </ItemGroup>\n</Project>\n"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <PropertyGroup>\n    <LangVersion>9.0</LangVersion>\n    <AssemblyName>Assembly-CSharp</AssemblyName>\n    <DefineConstants>UNITY_EDITOR</DefineConstants>\n  </PropertyGroup>\n  <ItemGroup>\n{compile}  </ItemGroup>\n  <ItemGroup>\n{refs}  </ItemGroup>\n</Project>\n"
     );
     std::fs::write(root.join("Assembly-CSharp.csproj"), csproj).map_err(|e| e.to_string())?;
 
@@ -79,11 +190,22 @@ fn run() -> Result<(), String> {
         .arg(&worker)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot start csharp-mcp: {e}"))?;
     let mut stdin = child.stdin.take().unwrap();
     let stdout = BufReader::new(child.stdout.take().unwrap());
+    let stderr = BufReader::new(child.stderr.take().unwrap());
+    let log = Arc::new(Mutex::new(String::new()));
+    let log_writer = Arc::clone(&log);
+    std::thread::spawn(move || {
+        for line in stderr.lines().map_while(Result::ok) {
+            eprintln!("{line}");
+            let mut log = log_writer.lock().unwrap();
+            log.push_str(&line);
+            log.push('\n');
+        }
+    });
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in stdout.lines().map_while(Result::ok) {
@@ -118,51 +240,33 @@ fn run() -> Result<(), String> {
     )?;
     recv(1)?;
     send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
-    send(
-        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-        "name":"find_references","arguments":{
-            "path":"Assets/A.cs","anchor":"M","wait_for_ready_ms":30000}}}),
-    )?;
-    let res = recv(2);
-    let snapshot = res.as_ref().ok().map(|_| {
-        // Unity の出力をまとめて取る
-        let calls = [
-            ("find_references", json!({"path":"Assets/Player.cs","anchor":"Update"})),
-            ("find_references", json!({"path":"Assets/Player.cs","anchor":"hp"})),
-            ("find_references", json!({"path":"Assets/Player.cs","anchor":"IThing","kind":"implementations"})),
-            ("find_references", json!({"path":"Assets/Player.cs","line":7,"column":17})),
-            ("get_outline", json!({"path":"Assets","include_fields":true})),
-            ("search_symbols", json!({"query":"Do"})),
-            ("search_pattern", json!({"pattern":"Do\\(\\)"})),
-        ];
-        let mut out = String::new();
-        for (n, (tool, args)) in calls.into_iter().enumerate() {
-            let id = 10 + n as u64;
-            let mut args = args;
-            if tool == "find_references" {
-                args["wait_for_ready_ms"] = json!(30000);
-            }
-            out.push_str(&format!("### {tool} {args}\n"));
-            let r = send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool,"arguments":args}}))
-                .and_then(|()| recv(id));
-            match r {
-                Ok(v) => {
-                    let text = v["result"]["content"][0]["text"].as_str().unwrap_or("(no text)");
-                    // 参照する実行時の DLL のうちネイティブのもの(開けない)の数は OS ごとに違うので、この行は比べない
-                    for line in text.lines().filter(|l| !l.starts_with("[WARN:DEGRADED ")) {
-                        out.push_str(line);
-                        out.push('\n');
-                    }
-                }
-                Err(e) => out.push_str(&format!("(error: {e})")),
-            }
-            out.push('\n');
+
+    let mut snapshot = String::new();
+    let mut first = None;
+    for (n, (tool, args)) in CALLS.iter().enumerate() {
+        let id = 2 + n as u64;
+        let mut arguments: Value = serde_json::from_str(args).map_err(|e| e.to_string())?;
+        if *tool == "find_references" {
+            arguments["wait_for_ready_ms"] = json!(30000);
         }
-        out
-    });
+        let reply = send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}}))
+        .and_then(|()| recv(id));
+        let reply = match reply {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
+        snapshot.push_str(&format!("### {tool} {args}\n{}\n", describe(&reply)));
+        first.get_or_insert(reply);
+    }
     let _ = child.kill();
     let _ = child.wait();
-    let res = res?;
+
+    let res = first.ok_or("no calls")?;
     let text = res["result"]["content"][0]["text"]
         .as_str()
         .ok_or_else(|| format!("unexpected reply: {res}"))?
@@ -176,6 +280,10 @@ fn run() -> Result<(), String> {
             Err(format!("{what}\n--- output ---\n{text}"))
         }
     };
+    expect(
+        log.lock().unwrap().contains(" unity=true "),
+        "the fixture was not detected as a Unity project",
+    )?;
     expect(
         !text.contains("LOADING_FALLBACK"),
         "the semantic layer was not used",
@@ -191,13 +299,43 @@ fn run() -> Result<(), String> {
         }),
         "call in B.N not found",
     )?;
-    compare_snapshot(&snapshot.unwrap_or_default())
+    compare_snapshot(&snapshot)
+}
+
+/// 応答を期待値に書く形にする。エラーの印と、本文がいくつあるかも入れる。
+fn describe(reply: &Value) -> String {
+    let mut out = String::new();
+    if reply["result"]["isError"] == true {
+        out.push_str("(isError)\n");
+    }
+    let content = reply["result"]["content"].as_array();
+    if content.is_none_or(|c| c.len() != 1) {
+        out.push_str(&format!("(unexpected reply: {reply})\n"));
+    }
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap_or("");
+    for line in text.lines() {
+        out.push_str(&normalize(line));
+        out.push('\n');
+    }
+    out
+}
+
+/// 参照する実行時の DLL のうちネイティブのもの(開けない)の数は OS ごとに違うので、その数だけ伏せる。
+fn normalize(line: &str) -> String {
+    const DEGRADED: &str = "[WARN:DEGRADED unresolved_refs=";
+    match line.strip_prefix(DEGRADED) {
+        Some(rest) => format!(
+            "{DEGRADED}N{}",
+            rest.trim_start_matches(|c: char| c.is_ascii_digit())
+        ),
+        None => line.to_string(),
+    }
 }
 
 /// 出力を期待値と比べる。違えば、両方を並べて失敗する。
 fn compare_snapshot(actual: &str) -> Result<(), String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(EXPECTED);
-    if std::env::var_os("CSHARP_MCP_UPDATE_EXPECTED").is_some() {
+    if std::env::var("CSHARP_MCP_UPDATE_EXPECTED").as_deref() == Ok("1") {
         std::fs::write(&path, actual).map_err(|e| e.to_string())?;
         println!("worker_e2e: wrote {}", path.display());
         return Ok(());
@@ -205,7 +343,8 @@ fn compare_snapshot(actual: &str) -> Result<(), String> {
     let expected = std::fs::read_to_string(&path)
         .map_err(|e| format!("{}: {e}", path.display()))?
         .replace("\r\n", "\n");
-    if expected == actual {
+    // 末尾の空行は、エディターが消すことがあるので比べない
+    if expected.trim_end() == actual.trim_end() {
         return Ok(());
     }
     let first = expected
