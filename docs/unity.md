@@ -55,7 +55,7 @@ claude mcp add csharp-mcp -- /Users/you/.cargo/bin/csharp-mcp
 | `reason` | 対処 |
 | :--- | :--- |
 | `no C# worker is running` | ワーカーが見つからないか、起動できませんでした。[ワーカーを入れる](getting-started.md#ワーカーを入れるfind_references-を使うとき) の手順で入れ、`--worker` のパスが実行ファイル（`.dll` ではない）を指しているか確かめます |
-| `C# worker exited: ...` | ワーカーが途中で終了しました。.NET 10 のランタイムが入っているか（`dotnet --list-runtimes`）を確かめ、MCP サーバーを起動し直します |
+| `C# worker exited: ...` | ワーカーが途中で終了しました。`--worker` に `.dll` を指定していないか、.NET 10 のランタイムが入っているか（`dotnet --list-runtimes`）を確かめ、MCP サーバーを起動し直します |
 | `semantic layer is still loading` | 読み込み中です。少し待って呼び直すか、`wait_for_ready_ms` を大きくします（最大 30000） |
 | `semantic layer failed to load: no .csproj found ...` | Unity で **Preferences > External Tools > Regenerate project files** を実行してから、MCP サーバーを起動し直します |
 | `semantic layer cannot answer: ...` | そのファイルがワーカーの読み込んだプロジェクトにない（Unity が csproj に入れないパッケージなど）か、その位置にシンボルが見つかりません。近似の結果を使ってください |

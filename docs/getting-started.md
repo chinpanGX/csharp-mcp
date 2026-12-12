@@ -102,7 +102,7 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:\path\to\csharp-mcp\target\wo
 
 ワーカーは、Unity が生成した `.csproj` を読みます。`.csproj` がないときは、Unity で **Preferences > External Tools > Regenerate project files** を実行してください。
 
-動いているかは、`find_references` の答えで確かめられます。1 行目に `[STATUS:LOADING_FALLBACK]` が付かなければ、ワーカーが答えています。
+動いているかは、`find_references` の答えで確かめられます。答えの先頭に並ぶ `[...]` の行に `[STATUS:LOADING_FALLBACK]` がなければ、ワーカーが答えています。
 起動した直後は読み込み中なので、読み込みが終わるまでは近似になります（大きなプロジェクトでは数十秒かかることがあります）。付いたままのときは、[トラブルシューティング](unity.md#find_references-に-statusloading_fallback-が付く) を見てください。
 
 ワーカーを更新するときは、`git pull` してから同じ `dotnet publish` を実行し、MCP サーバーを起動し直します。
