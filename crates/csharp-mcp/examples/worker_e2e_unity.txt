@@ -1,61 +1,49 @@
 ### find_references {"path":"Assets/A.cs","anchor":"M"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/A.cs:4 | M:A.M()#09dc3a | /* 体力 */ public void M() {}
 [CALL] Assets/B.cs:5 | M:B.N()#2e4ea0 | new A().M();
 
 ### find_references {"path":"Assets/Player.cs","anchor":"Update"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [NOTE:UNITY_IMPLICIT_REF symbol="Player.Update()" reason="Unity calls this message method by reflection; it may have no callers in code"]
 [DEF] Assets/Player.cs:17 | M:Player.Update()#3c45b8 | void Update()
 
 ### find_references {"path":"Assets/Player.cs","anchor":"hp"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [NOTE:UNITY_IMPLICIT_REF symbol=Player.hp reason="serialized field; its value may come from scenes, prefabs or assets"]
 [DEF] Assets/Player.cs:12 | F:Player.hp#58ba94 | [SerializeField] int hp;
 [WRITE] Assets/Player.cs:19 | M:Player.Update()#3c45b8 | hp++;
 
 ### find_references {"path":"Assets/Player.cs","anchor":"speed"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [NOTE:UNITY_IMPLICIT_REF symbol=Player.speed reason="serialized field; its value may come from scenes, prefabs or assets"]
 [DEF] Assets/Player.cs:14 | F:Player.speed#7477e6 | public float speed;
 [READ] Assets/Player.cs:21 | M:Player.Update()#3c45b8 | cache = (int)speed;
 
 ### find_references {"path":"Assets/Player.cs","anchor":"cache"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/Player.cs:15 | F:Player.cache#7427c6 | [System.NonSerialized] public int cache;
 [WRITE] Assets/Player.cs:21 | M:Player.Update()#3c45b8 | cache = (int)speed;
 
 ### find_references {"path":"Assets/Player.cs","anchor":"thing"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/Player.cs:13 | F:Player.thing#136d43 | IThing thing;
 [READ] Assets/Player.cs:20 | M:Player.Update()#3c45b8 | thing.Do();
 
 ### find_references {"path":"Assets/Player.cs","anchor":"IThing","kind":"implementations"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [IMPL] Assets/Player.cs:5 | T:Thing#02fcce | public class Thing : IThing
 
 ### find_references {"path":"Assets/Player.cs","line":7,"column":17}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do() {}
 [CALL] Assets/Player.cs:20 | M:Player.Update()#3c45b8 | thing.Do();
 [CALL] Assets/Player.cs:23 | M:Player.Update()#3c45b8 | new Thing().Do();
 
 ### find_references {"path":"Assets/Settings.cs","anchor":"level"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [NOTE:UNITY_IMPLICIT_REF symbol=Stats.level reason="serialized field; its value may come from scenes, prefabs or assets"]
 [DEF] Assets/Settings.cs:6 | F:Stats.level#676d05 | public int level;
 
 ### find_references {"path":"Assets/Settings.cs","anchor":"OnEnable"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [NOTE:UNITY_IMPLICIT_REF symbol="Config.OnEnable()" reason="Unity calls this message method by reflection; it may have no callers in code"]
 [DEF] Assets/Settings.cs:11 | M:Config.OnEnable()#5fa89b | void OnEnable() {}
 
 ### find_references {"path":"Assets/Settings.cs","anchor":"value"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/Settings.cs:16 | F:Plain.value#97fdd8 | public int value;
 
 ### find_references {"path":"Assets/Settings.cs","anchor":"Update"}
-[WARN:DEGRADED unresolved_refs=N note="results may be incomplete"]
 [DEF] Assets/Settings.cs:17 | M:Plain.Update()#30ecc5 | void Update() {}
 
 ### get_outline {"path":"Assets","include_fields":true}

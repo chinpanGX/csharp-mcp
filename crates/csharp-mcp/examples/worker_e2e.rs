@@ -314,22 +314,10 @@ fn describe(reply: &Value) -> String {
     }
     let text = reply["result"]["content"][0]["text"].as_str().unwrap_or("");
     for line in text.lines() {
-        out.push_str(&normalize(line));
+        out.push_str(line);
         out.push('\n');
     }
     out
-}
-
-/// 参照する実行時の DLL のうちネイティブのもの(開けない)の数は OS ごとに違うので、その数だけ伏せる。
-fn normalize(line: &str) -> String {
-    const DEGRADED: &str = "[WARN:DEGRADED unresolved_refs=";
-    match line.strip_prefix(DEGRADED) {
-        Some(rest) => format!(
-            "{DEGRADED}N{}",
-            rest.trim_start_matches(|c: char| c.is_ascii_digit())
-        ),
-        None => line.to_string(),
-    }
 }
 
 /// 出力を期待値と比べる。違えば、両方を並べて失敗する。
@@ -390,7 +378,39 @@ fn runtime_dlls() -> Result<Vec<PathBuf>, String> {
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "dll"))
+        // Windows の実行時のフォルダにはネイティブの DLL もある。OS で入力が変わらないよう、マネージドのものだけを使う
+        .filter(|p| is_managed(p))
         .collect();
     dlls.sort();
     Ok(dlls)
+}
+
+/// PE の CLI ヘッダー(データディレクトリの 15 番目)があれば、マネージドのアセンブリ。
+fn is_managed(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let u16_at = |i: usize| {
+        bytes
+            .get(i..i + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+    };
+    let u32_at = |i: usize| {
+        bytes
+            .get(i..i + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let Some(pe) = u32_at(0x3c).map(|v| v as usize) else {
+        return false;
+    };
+    if bytes.get(pe..pe + 4) != Some(b"PE\0\0") {
+        return false;
+    }
+    let optional = pe + 24;
+    let directories = match u16_at(optional) {
+        Some(0x10b) => optional + 96,
+        Some(0x20b) => optional + 112,
+        _ => return false,
+    };
+    u32_at(directories + 14 * 8).is_some_and(|rva| rva != 0)
 }
