@@ -124,6 +124,8 @@ struct Inner {
     kill: Mutex<Option<oneshot::Sender<()>>>,
     /// 最後に届いた `projects`(.NET)と通し番号。読み取りのタスクの中で置くので、続く status より先に見える。
     projects: Mutex<Option<(u64, Arc<Vec<WorkerProject>>)>>,
+    /// `reject` の理由。あれば status を無視する。
+    rejected: Mutex<Option<String>>,
 }
 
 impl Inner {
@@ -134,8 +136,13 @@ impl Inner {
     /// ワーカーとの接続が切れた。待っている要求をすべて失敗させる。
     /// 状態を先に変えるので、`request` は登録後の確認で取りこぼさない。
     fn exited(&self, reason: String) {
+        let rejected = self
+            .rejected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
         self.state.send_if_modified(|s| {
-            if matches!(s, WorkerState::Exited(_)) {
+            if rejected || matches!(s, WorkerState::Exited(_)) {
                 return false;
             }
             *s = WorkerState::Exited(reason.clone());
@@ -172,7 +179,14 @@ impl Inner {
             return;
         };
         if let Some(method) = msg.get("method").and_then(Value::as_str) {
-            if method == "status" {
+            let rejected = self
+                .rejected
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some();
+            if method == "status" && rejected {
+                // 使わないと決めたワーカーの状態は見ない
+            } else if method == "status" {
                 if let Some(state) = parse_status(msg.get("params").unwrap_or(&Value::Null)) {
                     self.state.send_replace(state);
                 } else {
@@ -301,6 +315,7 @@ impl WorkerClient {
             state,
             kill: Mutex::new(kill),
             projects: Mutex::new(None),
+            rejected: Mutex::new(None),
         });
         // 書き込み側は Weak で持つ（Inner が送信側を持つので、強参照だと終わらない）。
         let writer_inner = Arc::downgrade(&inner);
@@ -409,6 +424,16 @@ impl WorkerClient {
         });
     }
 
+    /// このワーカーを使わない(種類に対応していないなど)。`fail` と違い、あとから届く status でも戻らず、終了しても理由を残す。
+    pub fn reject(&self, reason: String) {
+        *self
+            .inner
+            .rejected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(reason.clone());
+        self.inner.state.send_replace(WorkerState::Failed(reason));
+    }
+
     /// ワーカーを止める。`exit` を送って標準入力を閉じ、`grace` だけ待っても終わらなければ強制終了する。
     pub async fn shutdown(&self, grace: Duration) {
         self.notify("exit", Value::Null);
@@ -447,7 +472,6 @@ impl WorkerClient {
         rx.borrow().clone()
     }
 
-    /// 状態の変化を待つための受信側。
     /// 最後に届いた `projects` と、その通し番号(届くたびに増える)。
     pub fn projects(&self) -> Option<(u64, Arc<Vec<WorkerProject>>)> {
         self.inner
@@ -457,6 +481,7 @@ impl WorkerClient {
             .clone()
     }
 
+    /// 状態の変化を待つための受信側。
     pub fn subscribe(&self) -> watch::Receiver<WorkerState> {
         self.inner.state.subscribe()
     }
@@ -547,6 +572,33 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(client.projects().unwrap().0 > seq);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_worker_stays_failed_even_if_it_reports_ready() {
+        let (client, _r, mut w) = pair();
+        client.reject("no dotnet".to_string());
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":1}}),
+        )
+        .await;
+        send(
+            &mut w,
+            json!({"jsonrpc":"2.0","method":"status","params":{"state":"ready","projects":2}}),
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            *client.subscribe().borrow(),
+            WorkerState::Failed("no dotnet".to_string())
+        );
+        drop(w); // ワーカーが終わっても、理由は残す
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            *client.subscribe().borrow(),
+            WorkerState::Failed("no dotnet".to_string())
+        );
     }
 
     #[test]

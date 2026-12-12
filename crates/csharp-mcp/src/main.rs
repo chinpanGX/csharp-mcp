@@ -67,8 +67,10 @@ fn start_worker(
             Ok(v) => match worker::check_kinds(&v, dotnet) {
                 Ok(()) => eprintln!("csharp-mcp: worker initialized: {v}"),
                 Err(e) => {
+                    // 古いワーカーは kind を見ずに Unity として読み込みを続けるので、止める
                     eprintln!("csharp-mcp: {e}");
-                    init.fail(e);
+                    init.reject(e);
+                    init.shutdown(std::time::Duration::from_secs(2)).await;
                 }
             },
             Err(e) => {
@@ -153,6 +155,10 @@ async fn main() -> ExitCode {
     let ctx = server.context();
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
+        if !ctx.workspace().is_unity {
+            // 外されたファイルを見分ける基準。C2b でワーカーを起動するときは、initialize を送る前に取る
+            ctx.mark_load_start();
+        }
         let n = search::warm_up(&ctx);
         eprintln!(
             "csharp-mcp: indexed {n} files in {} ms",

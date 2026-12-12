@@ -21,6 +21,8 @@ pub struct Context {
     applied_projects: std::sync::atomic::AtomicU64,
     /// `projects` を当てるのは 1 つずつ。
     apply_lock: std::sync::Mutex<()>,
+    /// 読み込み(initialize / reload)を始めた時点の .cs。`projects` にないこれらのファイルを、外されたものとする。
+    load_sources: std::sync::Mutex<Vec<PathBuf>>,
     pub cache: FileCache,
     /// 書き込みは 1 つずつ行う（読み込みから置き換えまでを直列にする。仕様 3.3 の単一ライター）。
     pub write_lock: std::sync::Mutex<()>,
@@ -47,6 +49,7 @@ impl Context {
             workspace: std::sync::RwLock::new(std::sync::Arc::new(workspace)),
             applied_projects: Default::default(),
             apply_lock: Default::default(),
+            load_sources: Default::default(),
             cache: FileCache::default(),
             write_lock: std::sync::Mutex::new(()),
             worker: None,
@@ -65,14 +68,12 @@ impl Context {
             if self.applied_projects.load(Ordering::Acquire) != seq + 1 {
                 let current = self.read_workspace();
                 if !current.is_unity {
-                    let mut sources = Vec::new();
-                    collect_files(
-                        self.guard.root(),
-                        false,
-                        &|n| n.to_ascii_lowercase().ends_with(".cs"),
-                        &mut sources,
-                    );
-                    let sources: Vec<PathBuf> = sources.into_iter().map(|e| e.path).collect();
+                    // 読み込みの途中に作られたファイルは projects にまだないので、始めた時点の一覧で比べる
+                    let sources = self
+                        .load_sources
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
                     let next = current.with_projects(self.guard.root(), &projects, &sources);
                     *self.workspace.write().unwrap_or_else(|e| e.into_inner()) =
                         std::sync::Arc::new(next);
@@ -81,6 +82,11 @@ impl Context {
             }
         }
         self.read_workspace()
+    }
+
+    /// 読み込みを始める直前に呼ぶ(ワーカーに initialize / reload を送る前)。今ある .cs を覚える。
+    pub fn mark_load_start(&self) {
+        *self.load_sources.lock().unwrap_or_else(|e| e.into_inner()) = cs_files(self.guard.root());
     }
 
     fn read_workspace(&self) -> std::sync::Arc<Workspace> {
@@ -418,6 +424,18 @@ fn collect_cs_files(dir: &Path, unity: bool, out: &mut Vec<PathBuf>) {
         &mut entries,
     );
     out.extend(entries.into_iter().map(|e| e.path));
+}
+
+/// .NET のルートの下の .cs(除外するフォルダを除く)。
+pub fn cs_files(root: &Path) -> Vec<PathBuf> {
+    let mut entries = Vec::new();
+    collect_files(
+        root,
+        false,
+        &|n| n.to_ascii_lowercase().ends_with(".cs"),
+        &mut entries,
+    );
+    entries.into_iter().map(|e| e.path).collect()
 }
 
 /// 走査で見つけたファイル。サイズと更新日時は走査のついでに取る

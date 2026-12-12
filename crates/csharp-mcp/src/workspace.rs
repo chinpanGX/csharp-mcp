@@ -258,17 +258,35 @@ impl Workspace {
             }
         }
         let mut c = Confirmed::default();
+        // ファイルを最初に入れた csproj(groups の添字)と、各 csproj の最初のプロジェクトの名前
+        let mut owner: HashMap<String, usize> = HashMap::new();
         for (_, g) in &mut groups {
             g.sort_by_key(|p| p.target_order);
+        }
+        let first_name: Vec<String> = groups
+            .iter()
+            .map(|(_, g)| g[0].target.clone().unwrap_or_else(|| g[0].name.clone()))
+            .collect();
+        for (group, (_, g)) in groups.iter().enumerate() {
             let several = g.len() > 1;
             let mut first = None;
             for p in g.iter() {
                 let defines: Arc<HashSet<String>> = Arc::new(p.symbols.iter().cloned().collect());
                 let target = several.then(|| p.target.clone().unwrap_or_else(|| p.name.clone()));
                 for d in &p.documents {
-                    c.by_file
-                        .entry(file_key(&path_of(d)))
-                        .or_insert_with(|| (defines.clone(), target.clone()));
+                    match c.by_file.entry(file_key(&path_of(d))) {
+                        std::collections::hash_map::Entry::Vacant(v) => {
+                            v.insert((defines.clone(), target.clone()));
+                            owner.insert(file_key(&path_of(d)), group);
+                        }
+                        // 別の csproj にも入るファイル(リンクしたファイル)は、最初の csproj で評価したと知らせる
+                        std::collections::hash_map::Entry::Occupied(mut o)
+                            if owner.get(o.key()) != Some(&group) && o.get().1.is_none() =>
+                        {
+                            o.get_mut().1 = Some(first_name[owner[o.key()]].clone());
+                        }
+                        std::collections::hash_map::Entry::Occupied(_) => {}
+                    }
                 }
                 first.get_or_insert((defines, target));
             }
@@ -668,6 +686,7 @@ mod tests {
         .unwrap();
         fs::write(root.join("Lib/A.cs"), "").unwrap();
         fs::write(root.join("Lib/Removed/R.cs"), "").unwrap();
+        fs::create_dir_all(root.join("Shared")).unwrap();
         let ws = Workspace::load(root, None);
         assert!(ws.symbols_guessed);
         let g0 = ws.generation;
@@ -689,6 +708,23 @@ mod tests {
                 &["NET8_0", "FROM_PROPS"],
                 &["Lib/A.cs"],
             ),
+            // Shared/S.cs は 2 つの csproj に入る(リンクしたファイル)
+            project(
+                "Tool",
+                "Tool/Tool.csproj",
+                None,
+                0,
+                &["TOOL"],
+                &["Shared/S.cs", "Tool/T.cs"],
+            ),
+            project(
+                "Other",
+                "Other2/Other2.csproj",
+                None,
+                0,
+                &["O"],
+                &["Shared/S.cs"],
+            ),
         ];
         let sources = vec![root.join("Lib/A.cs"), root.join("Lib/Removed/R.cs")];
         let ws = ws.with_projects(root, &projects, &sources);
@@ -708,6 +744,14 @@ mod tests {
                 .unwrap()
                 .starts_with("[NOTE:NOT_IN_PROJECT")
         );
+        // 別の csproj にも入るファイルは、最初の csproj で評価したと知らせる
+        assert!(ws.defines_for(&root.join("Shared/S.cs")).contains("TOOL"));
+        assert!(
+            ws.note_for("Shared/S.cs")
+                .unwrap()
+                .starts_with("[NOTE:FIRST_TARGET target=Tool")
+        );
+        assert_eq!(ws.note_for("Tool/T.cs"), None);
         // あとで足されたファイルは、csproj のフォルダの規則で
         assert!(ws.defines_for(&root.join("Lib/New.cs")).contains("NET8_0"));
         assert!(

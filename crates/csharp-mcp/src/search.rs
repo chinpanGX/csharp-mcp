@@ -406,9 +406,10 @@ pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> 
         })
         .collect();
     // 並べ替えは小さなキーで行い、出力行は上限内のぶんだけ作る。
+    let unity = ctx.workspace().is_unity;
     let keys: Vec<(u8, String)> = entries
         .iter()
-        .map(|e| path_key(ctx.workspace().is_unity, &e.display))
+        .map(|e| path_key(unity, &e.display))
         .collect();
     let mut hits: Vec<(u8, usize, usize)> = Vec::new(); // (スコア, ファイル, シンボル)
     for (fi, entry) in entries.iter().enumerate() {
@@ -494,7 +495,8 @@ pub fn search_pattern(ctx: &Context, q: &PatternQuery) -> Result<String, String>
         Some("**/*.cs"),
         &mut res,
     )?;
-    files.sort_by_cached_key(|f| path_key(ctx.workspace().is_unity, &ctx.guard.display(&f.path)));
+    let unity = ctx.workspace().is_unity;
+    files.sort_by_cached_key(|f| path_key(unity, &ctx.guard.display(&f.path)));
 
     let results = par_map(&files, |f| scan_file(f, &re, context, limit));
 

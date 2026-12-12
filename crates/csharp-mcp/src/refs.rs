@@ -71,6 +71,8 @@ struct Target {
     column: usize,
     /// ファイル先頭からのバイト位置(.NET でワーカーに渡す。Shift_JIS でも列がずれない)。
     byte: usize,
+    /// .NET のルート(ブロックしてよい場所で決める)。
+    dotnet: bool,
     name: String,
     headers: Vec<String>,
 }
@@ -142,7 +144,7 @@ pub async fn find_references(ctx: Arc<Context>, q: RefQuery) -> Result<String, S
             return fallback(ctx, &q, target, &format!("C# worker exited: {m}")).await;
         }
     };
-    let dotnet = !ctx.workspace().is_unity;
+    let dotnet = target.dotnet;
     let mut params = serde_json::json!({
         "path": target.display,
         "line": target.line,
@@ -249,6 +251,7 @@ fn resolve_target(ctx: &Context, q: &RefQuery) -> Result<Target, String> {
         line,
         column,
         byte,
+        dotnet: !ctx.workspace().is_unity,
         name,
         headers,
     })
@@ -454,7 +457,7 @@ fn format_result(
     for h in target.headers {
         res.header(h);
     }
-    let dotnet = !ctx.workspace().is_unity;
+    let dotnet = target.dotnet;
     if dotnet {
         dotnet_headers(&mut res, &result);
     }
@@ -490,8 +493,8 @@ fn format_result(
     }
 
     let mut refs = result.references;
+    let unity = !dotnet;
     refs.sort_by(|a, b| {
-        let unity = ctx.workspace().is_unity;
         (search::path_key(unity, &a.path), a.line, a.column).cmp(&(
             search::path_key(unity, &b.path),
             b.line,
@@ -554,7 +557,7 @@ fn format_result(
                     ("files", files.to_string()),
                     (
                         "note",
-                        "references inside inactive #if branches (the Debug configuration is loaded) are not returned".to_string(),
+                        "references inside #if branches that are inactive here (Debug configuration, first target) may not be returned".to_string(),
                     ),
                 ],
             ));
@@ -974,6 +977,51 @@ mod tests {
             ["findReferences", "filesChanged", "findReferences"]
         );
         assert_eq!(seen[1]["params"]["paths"], json!(["App/Player.cs"]));
+    }
+
+    #[tokio::test]
+    async fn only_files_that_existed_when_the_load_started_count_as_removed() {
+        let (d, mut ctx) = dotnet_sample();
+        fs::create_dir_all(d.path().join("App/Removed")).unwrap();
+        fs::write(d.path().join("App/Removed/R.cs"), "class R {}").unwrap();
+        ctx.mark_load_start();
+        // 読み込みの途中に作られたファイルは、ワーカーの projects にはまだない
+        fs::write(d.path().join("App/Late.cs"), "class Late {}").unwrap();
+        let projects = json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[
+            {"name":"App","csproj":"App/App.csproj","targetOrder":0,"symbols":["X"],
+             "documents":["App/Player.cs","App/Other.cs"]}]}});
+        let (w, _) = fake_worker_with(&[projects], ready(), |_| move_result(false)).await;
+        w.wait_ready(Duration::from_secs(5)).await;
+        ctx.worker = Some(w);
+        let ws = ctx.workspace();
+        assert!(
+            ws.note_for("App/Removed/R.cs")
+                .unwrap()
+                .starts_with("[NOTE:NOT_IN_PROJECT")
+        );
+        assert!(ws.defines_for(&d.path().join("App/Late.cs")).contains("X"));
+        assert_eq!(ws.note_for("App/Late.cs"), None);
+    }
+
+    #[tokio::test]
+    async fn dotnet_falls_back_when_the_retry_also_fails() {
+        let (_d, mut ctx) = dotnet_sample();
+        let (w, seen) = fake_worker(ready(), |_| {
+            json!({"error": {"code": -32001, "message": "App/Player.cs changed on disk after it was read; retry when the change has been read"}})
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        assert!(out.starts_with("[STATUS:LOADING_FALLBACK"), "{out}");
+        let requests = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m["method"] == "findReferences")
+            .count();
+        assert_eq!(requests, 2); // 聞き直しは 1 回だけ
     }
 
     #[tokio::test]
