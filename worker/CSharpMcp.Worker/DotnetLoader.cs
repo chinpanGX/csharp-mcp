@@ -6,6 +6,24 @@ using Microsoft.CodeAnalysis.Text;
 namespace CSharpMcp.Worker;
 
 /// <summary>
+/// <c>projects</c> 通知の 1 件(Roslyn のプロジェクト 1 つ。ターゲットが複数の csproj は、ターゲットごとに 1 件)。
+/// パスはルートの下ならルートからの相対(区切りは /)、外なら絶対パス。
+/// </summary>
+/// <param name="Target">ターゲット(<c>net8.0</c> など)。ターゲットが 1 つの csproj では null。</param>
+/// <param name="TargetOrder">同じ csproj の中での順番(csproj の <c>TargetFrameworks</c> に書かれた順。読めなければ名前順)。0 始まり。</param>
+/// <param name="Symbols"><c>#if</c> のシンボル。</param>
+/// <param name="Documents">ルートの下のソースファイル(bin、obj などの下の生成物は除く)。</param>
+/// <param name="Assets"><c>project.assets.json</c> のパス。見つからなければ null。</param>
+public sealed record DotnetProject(
+    string Name,
+    string? Csproj,
+    string? Target,
+    int TargetOrder,
+    IReadOnlyList<string> Symbols,
+    IReadOnlyList<string> Documents,
+    string? Assets);
+
+/// <summary>
 /// .NET のプロジェクト(SDK 形式の csproj、<c>.sln</c> / <c>.slnx</c> / <c>.slnf</c>)を <c>MSBuildWorkspace</c> で読む。
 /// design-time build を行うので、リポジトリの MSBuild のコードが動き、<c>obj/</c> にファイルが書かれる。restore はしない。
 /// </summary>
@@ -123,7 +141,10 @@ internal static class DotnetLoader
     /// RID 付き(<c>obj/Debug/net8.0/win-x64/</c>)や artifacts の配置(<c>artifacts/obj/Lib/debug_net8.0/</c>)も届く深さまで。
     /// 場所が分からなければ null。
     /// </summary>
-    static bool? HasAssetsFile(string? assemblyPath)
+    static bool? HasAssetsFile(string? assemblyPath) =>
+        string.IsNullOrEmpty(assemblyPath) || Path.GetDirectoryName(assemblyPath) is null ? null : FindAssetsFile(assemblyPath) is not null;
+
+    static string? FindAssetsFile(string? assemblyPath)
     {
         if (string.IsNullOrEmpty(assemblyPath) || Path.GetDirectoryName(assemblyPath) is not { } start)
         {
@@ -132,12 +153,72 @@ internal static class DotnetLoader
         var dir = new DirectoryInfo(start);
         for (var i = 0; i < 5 && dir is not null; i++, dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "project.assets.json")))
+            var assets = Path.Combine(dir.FullName, "project.assets.json");
+            if (File.Exists(assets))
             {
-                return true;
+                return assets;
             }
         }
-        return false;
+        return null;
+    }
+
+    /// <summary><c>projects</c> 通知の中身。Rust の構文の層が <c>#if</c> を評価するのに使う。</summary>
+    public static IReadOnlyList<DotnetProject> Describe(Solution solution, string root)
+    {
+        string PathOf(string path) => WorkspaceHost.RelativePath(root, path) ?? path;
+        var described = new List<DotnetProject>();
+        foreach (var group in solution.Projects.GroupBy(p => p.FilePath ?? p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var written = group.First().FilePath is { } csproj ? ReadTargetFrameworks(csproj) : [];
+            // ターゲットが 1 つの csproj は名前を分けない(Tool(old).csproj の "old" をターゲットと取り違えない)
+            var several = group.Count() > 1;
+            var targets = group
+                .Select(p => (Project: p, Target: several ? TargetOf(p.Name) : null))
+                .OrderBy(x => x.Target is null ? -1 : written.IndexOf(x.Target) is var i and >= 0 ? i : int.MaxValue)
+                .ThenBy(x => x.Target, StringComparer.Ordinal)
+                .ToList();
+            foreach (var (index, (project, target)) in targets.Index())
+            {
+                var documents = project.Documents
+                    .Select(d => d.FilePath)
+                    .OfType<string>()
+                    .Where(f => WorkspaceHost.RelativePath(root, f) is not null && !DotnetLayout.IsExcludedUnder(root, f))
+                    .Select(PathOf)
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                described.Add(new DotnetProject(
+                    project.Name,
+                    project.FilePath is { } f ? PathOf(f) : null,
+                    target,
+                    index,
+                    [.. ((project.ParseOptions as Microsoft.CodeAnalysis.CSharp.CSharpParseOptions)?.PreprocessorSymbolNames ?? []).Order(StringComparer.Ordinal)],
+                    documents,
+                    FindAssetsFile(project.CompilationOutputInfo.AssemblyPath) is { } a ? PathOf(a) : null));
+            }
+        }
+        return described;
+    }
+
+    /// <summary>MSBuildWorkspace はターゲットが複数のプロジェクトを <c>Lib(net8.0)</c> の名前にする。</summary>
+    static string? TargetOf(string projectName) =>
+        projectName.EndsWith(')') && projectName.LastIndexOf('(') is var open and > 0 ? projectName[(open + 1)..^1].Trim() : null; // TargetFrameworks の空白が残る
+
+    /// <summary>csproj に書かれた <c>TargetFrameworks</c> の順。props の中にあるなど、読めなければ空。</summary>
+    static List<string> ReadTargetFrameworks(string csproj)
+    {
+        try
+        {
+            var value = XDocument.Load(csproj).Descendants().FirstOrDefault(e => e.Name.LocalName == "TargetFrameworks")?.Value;
+            if (value is null || value.Contains("$(", StringComparison.Ordinal))
+            {
+                return [];
+            }
+            return [.. value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+        }
+        catch (Exception e) when (e is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>SDK 形式か、<c>PackageReference</c> を使う csproj。読めなければ調べる側に倒す。</summary>

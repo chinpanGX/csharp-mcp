@@ -263,7 +263,9 @@ public class ProtocolTests
 
         input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
 
-        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        // .NET の読み直しは検索を止めないので、loading にならない。差し替えたら projects と status を送る
+        var projects = await output.ReadUntilAsync(m => (string?)m["method"] is "projects" or "status");
+        Assert.Equal("projects", (string?)projects["method"]);
         var reloaded = await output.ReadUntilAsync(m => State(m) is not null);
         Assert.Equal("ready", State(reloaded));
         Assert.Equal(4, (int?)reloaded["params"]?["projects"]);
@@ -293,12 +295,103 @@ public class ProtocolTests
 
         // Tools は Compile Remove があるので、ワーカーが自分で読み直す
         input.Send("""{"jsonrpc":"2.0","method":"filesChanged","params":{"paths":["Tools/Added.cs"]}}""");
-        Assert.Equal("loading", State(await output.ReadUntilAsync(m => State(m) is not null)));
         Assert.Equal("ready", State(await output.ReadUntilAsync(m => State(m) is not null)));
         input.Send("""{"jsonrpc":"2.0","id":2,"method":"findReferences","params":{"path":"Tools/Tool.cs","line":5,"column":23}}""");
         var found = await output.ReadUntilAsync(m => IsResponse(m, 2));
 
         Assert.Contains(found["result"]!["references"]!.AsArray(), r => (string?)r!["path"] == "Tools/Added.cs");
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task DotnetLoadSendsTheProjectsBeforeTheStatus()
+    {
+        using var p = DotnetProbe.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["root"] = p.Root,
+                ["kind"] = "dotnet",
+                ["entries"] = new JsonArray(DotnetProbe.Slnx),
+            },
+        }.ToJsonString());
+
+        var first = await output.ReadUntilAsync(m => (string?)m["method"] == "projects" || State(m) is "ready" or "degraded" or "failed");
+
+        // Rust が ready を見たときには、#if のシンボルが届いている
+        Assert.Equal("projects", (string?)first["method"]);
+        var lib = first["params"]!["projects"]!.AsArray().Single(x => (string?)x!["name"] == "Lib(net8.0)")!;
+        Assert.Equal("Lib/Lib.csproj", (string?)lib["csproj"]);
+        Assert.Equal("net8.0", (string?)lib["target"]);
+        Assert.Equal(0, (int?)lib["targetOrder"]);
+        Assert.Contains("NET8_0", lib["symbols"]!.AsArray().Select(x => (string?)x));
+        Assert.Contains("Lib/Base.cs", lib["documents"]!.AsArray().Select(x => (string?)x));
+        Assert.EndsWith("project.assets.json", (string?)lib["assets"], StringComparison.Ordinal);
+        Assert.Equal("ready", State(await output.ReadUntilAsync(m => State(m) is not null)));
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task UnityLoadSendsNoProjects()
+    {
+        using var p = Sample.Create();
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject { ["root"] = p.Root },
+        }.ToJsonString());
+
+        var first = await output.ReadUntilAsync(m => (string?)m["method"] == "projects" || State(m) is "ready" or "degraded" or "failed");
+
+        Assert.Equal("status", (string?)first["method"]);
+        input.EndInput();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects()
+    {
+        using var p = DotnetProbe.Create();
+        p.WriteHangingProject();
+        p.Write("Hang/go", ""); // 最初の読み込みは止めない
+        var (_, input, output, run) = Start();
+        input.Send(new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["root"] = p.Root,
+                ["kind"] = "dotnet",
+                ["entries"] = new JsonArray("App/App.csproj", DotnetProbe.HangPath),
+            },
+        }.ToJsonString());
+        await output.ReadUntilAsync(m => State(m) is "ready" or "degraded" or "failed");
+        File.Delete(p.Full("Hang/go"));
+        File.Delete(p.Full("Hang/hung"));
+        input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
+        await p.WaitUntilHungAsync();
+
+        // 利用者が target を直した。止まっている読み直しを取り消して、読み直す(go は書かない)
+        p.Write(DotnetProbe.HangPath, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        input.Send("""{"jsonrpc":"2.0","method":"reload"}""");
+
+        var done = await output.ReadUntilAsync(m => State(m) is not null);
+        Assert.Equal(4, (int?)done["params"]?["projects"]); // App、Lib の 2 ターゲット、Hang。取り消した読み直しは status を送らない
+        input.Send("""{"jsonrpc":"2.0","id":2,"method":"findReferences","params":{"path":"App/Derived.cs","line":5,"column":26}}""");
+        var found = await output.ReadUntilAsync(m => IsResponse(m, 2));
+        Assert.Null(found["result"]!["reloading"]); // 止まった読み直しが残っていない
         input.EndInput();
         await run.WaitAsync(Timeout);
     }
