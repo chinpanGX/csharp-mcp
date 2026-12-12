@@ -5,10 +5,13 @@
 //! .NET ランタイムの DLL を参照する小さな Unity のプロジェクトを一時フォルダに作り、
 //! csharp-mcp を `--worker` 付きで起動して、MCP でツールを呼ぶ。
 //! 出力(見出し行を含む)は期待値のファイルと比べ、Unity での結果が変わらないことを確かめる。
+//!
+//! .NET: `tests/fixtures/DotnetProbeProject` を一時フォルダに複製して `dotnet restore` し、同じように呼ぶ
+//! (design-time build、生成ファイルの参照の除外、最初のターゲットの注意、読み込んだあとに足したファイル)。
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -132,7 +135,7 @@ const CALLS: &[(&str, &str)] = &[
 const EXPECTED: &str = "examples/worker_e2e_unity.txt";
 
 fn main() -> ExitCode {
-    match run() {
+    match run().and_then(|(server, worker)| run_dotnet(&server, &worker)) {
         Ok(()) => {
             println!("worker_e2e: OK");
             ExitCode::SUCCESS
@@ -144,7 +147,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), String> {
+/// Unity の E2E。続く .NET の E2E のために、サーバーとワーカーのパスを返す。
+fn run() -> Result<(String, PathBuf), String> {
     let usage = "usage: worker_e2e <worker folder> <csharp-mcp executable>";
     let dir = std::env::args().nth(1).ok_or(usage)?;
     let server = std::env::args().nth(2).ok_or(usage)?;
@@ -183,88 +187,19 @@ fn run() -> Result<(), String> {
     );
     std::fs::write(root.join("Assembly-CSharp.csproj"), csproj).map_err(|e| e.to_string())?;
 
-    let mut child = Command::new(&server)
-        .arg("--root")
-        .arg(root)
-        .arg("--worker")
-        .arg(&worker)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot start csharp-mcp: {e}"))?;
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = BufReader::new(child.stdout.take().unwrap());
-    let stderr = BufReader::new(child.stderr.take().unwrap());
-    let log = Arc::new(Mutex::new(String::new()));
-    let log_writer = Arc::clone(&log);
-    std::thread::spawn(move || {
-        for line in stderr.lines().map_while(Result::ok) {
-            eprintln!("{line}");
-            let mut log = log_writer.lock().unwrap();
-            log.push_str(&line);
-            log.push('\n');
-        }
-    });
-    let (tx, rx) = mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for line in stdout.lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let mut send = |v: Value| {
-        writeln!(stdin, "{v}").map_err(|e| e.to_string())?;
-        stdin.flush().map_err(|e| e.to_string())
-    };
-    // 指定した id の応答が来るまで読む（通知は飛ばす）。2 分で諦める。
-    let recv = |id: u64| -> Result<Value, String> {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let line = rx
-                .recv_timeout(left)
-                .map_err(|e| format!("no reply for id {id}: {e}"))?;
-            let v: Value = serde_json::from_str(&line).map_err(|e| format!("{e}: {line}"))?;
-            if v["id"] == id {
-                return Ok(v);
-            }
-        }
-    };
-
-    send(
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-        "protocolVersion":"2025-06-18","capabilities":{},
-        "clientInfo":{"name":"worker_e2e","version":"0"}}}),
-    )?;
-    recv(1)?;
-    send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
-
+    let mut session = Session::start(&server, root, &worker)?;
     let mut snapshot = String::new();
     let mut first = None;
-    for (n, (tool, args)) in CALLS.iter().enumerate() {
-        let id = 2 + n as u64;
+    for (tool, args) in CALLS {
         let mut arguments: Value = serde_json::from_str(args).map_err(|e| e.to_string())?;
         if *tool == "find_references" {
             arguments["wait_for_ready_ms"] = json!(30000);
         }
-        let reply = send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
-            "params":{"name":tool,"arguments":arguments}}))
-        .and_then(|()| recv(id));
-        let reply = match reply {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(e);
-            }
-        };
+        let reply = session.call(tool, arguments)?;
         snapshot.push_str(&format!("### {tool} {args}\n{}\n", describe(&reply)));
         first.get_or_insert(reply);
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    let log = session.stop();
 
     let res = first.ok_or("no calls")?;
     let text = res["result"]["content"][0]["text"]
@@ -281,7 +216,7 @@ fn run() -> Result<(), String> {
         }
     };
     expect(
-        log.lock().unwrap().contains(" unity=true "),
+        log.contains(" unity=true "),
         "the fixture was not detected as a Unity project",
     )?;
     expect(
@@ -299,7 +234,247 @@ fn run() -> Result<(), String> {
         }),
         "call in B.N not found",
     )?;
-    compare_snapshot(&snapshot)
+    compare_snapshot(&snapshot)?;
+    Ok((server, worker))
+}
+
+/// .NET の E2E。fixture を複製して restore し、本物のワーカー(MSBuildWorkspace)で答えることを確かめる。
+fn run_dotnet(server: &str, worker: &Path) -> Result<(), String> {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/DotnetProbeProject");
+    let project = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let root = project.path();
+    copy_dir(&fixture, root)?;
+    // project.assets.json には絶対パスが入るので、複製した先で restore する
+    let status = Command::new("dotnet")
+        .args(["restore", "DotnetProbe.slnx"])
+        .current_dir(root)
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|e| format!("cannot run dotnet restore: {e}"))?;
+    if !status.success() {
+        return Err(format!("dotnet restore failed: {status}"));
+    }
+    let mut session = Session::start(server, root, worker)?;
+    // 最初の読み込み(design-time build)が終わるまで聞き直す
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let run = json!({"path":"Lib/Base.cs","anchor":"Run","wait_for_ready_ms":30000});
+    let text = loop {
+        let text = text_of(&session.call("find_references", run.clone())?)?;
+        if !text.contains("LOADING_FALLBACK") {
+            break text;
+        }
+        if Instant::now() > deadline {
+            return Err(format!(
+                "the .NET projects did not load\n{text}\n{}",
+                session.stop()
+            ));
+        }
+    };
+    println!("{text}");
+    let check = |text: &str, cond: bool, what: &str| {
+        if cond {
+            Ok(())
+        } else {
+            Err(format!("{what}\n--- output ---\n{text}"))
+        }
+    };
+    check(
+        &text,
+        text.contains("[IMPL] App/Derived.cs:5"),
+        "override in App/Derived.cs not found",
+    )?;
+    check(
+        &text,
+        text.contains("[CALL] App/Derived.cs:7"),
+        "call in App/Derived.cs not found",
+    )?;
+    // 生成ファイル(obj/ の GlobalUsings.g.cs)の参照は外して知らせる
+    let text = text_of(&session.call(
+        "find_references",
+        json!({"path":"Lib/Base.cs","anchor":"Base","wait_for_ready_ms":30000}),
+    )?)?;
+    check(
+        &text,
+        text.contains("[NOTE:GENERATED_EXCLUDED count="),
+        "generated references were not reported",
+    )?;
+    check(
+        &text,
+        !text.contains("/obj/"),
+        "a reference in obj/ was shown",
+    )?;
+    // ワーカーの projects で、複数ターゲットのファイルの #if を最初のターゲットで評価する
+    let text = text_of(&session.call("get_outline", json!({"path":"Lib/Greeter.cs"}))?)?;
+    check(
+        &text,
+        text.contains("[NOTE:FIRST_TARGET target=net8.0"),
+        "the first target note is missing",
+    )?;
+    check(
+        &text,
+        !text.contains("SYMBOLS_GUESSED"),
+        "the guessed symbols were not replaced",
+    )?;
+    // 読み込んだあとに足したファイルも探す(監視、または find_references の前の安全網)
+    std::fs::write(
+        root.join("App/Late.cs"),
+        "namespace App;\n\npublic class Late\n{\n    void M(Lib.Base b) => b.Run();\n}\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let text = text_of(&session.call("find_references", run.clone())?)?;
+        if text.contains("[CALL] App/Late.cs:5") {
+            break;
+        }
+        if Instant::now() > deadline {
+            return Err(format!("the added file was not searched\n{text}"));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let log = session.stop();
+    check(
+        &log,
+        log.contains(" unity=false "),
+        "the fixture was not detected as a .NET project",
+    )?;
+    check(
+        &log,
+        log.contains("execute code from this repository's project files"),
+        "the MSBuild notice is missing",
+    )?;
+    println!("worker_e2e: .NET OK");
+    Ok(())
+}
+
+fn text_of(reply: &Value) -> Result<String, String> {
+    reply["result"]["content"][0]["text"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("unexpected reply: {reply}"))
+}
+
+/// bin/ と obj/ を除いて複製する(テストが作る)。
+fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+        let e = e.map_err(|e| e.to_string())?;
+        let name = e.file_name();
+        if name == "bin" || name == "obj" {
+            continue;
+        }
+        let (src, dst) = (e.path(), to.join(&name));
+        if e.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_dir(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// `--worker` 付きで起動した csharp-mcp との MCP のやりとり。捨てると止める。
+struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    rx: mpsc::Receiver<String>,
+    log: Arc<Mutex<String>>,
+    next_id: u64,
+}
+
+impl Session {
+    fn start(server: &str, root: &Path, worker: &Path) -> Result<Session, String> {
+        let mut child = Command::new(server)
+            .arg("--root")
+            .arg(root)
+            .arg("--worker")
+            .arg(worker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot start csharp-mcp: {e}"))?;
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let stderr = BufReader::new(child.stderr.take().unwrap());
+        let log = Arc::new(Mutex::new(String::new()));
+        let log_writer = Arc::clone(&log);
+        std::thread::spawn(move || {
+            for line in stderr.lines().map_while(Result::ok) {
+                eprintln!("{line}");
+                let mut log = log_writer.lock().unwrap();
+                log.push_str(&line);
+                log.push('\n');
+            }
+        });
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut s = Session {
+            child,
+            stdin,
+            rx,
+            log,
+            next_id: 2,
+        };
+        s.send(
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},
+            "clientInfo":{"name":"worker_e2e","version":"0"}}}),
+        )?;
+        s.recv(1)?;
+        s.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
+        Ok(s)
+    }
+
+    fn send(&mut self, v: Value) -> Result<(), String> {
+        writeln!(self.stdin, "{v}").map_err(|e| e.to_string())?;
+        self.stdin.flush().map_err(|e| e.to_string())
+    }
+
+    /// 指定した id の応答が来るまで読む（通知は飛ばす）。2 分で諦める。
+    fn recv(&self, id: u64) -> Result<Value, String> {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let line = self
+                .rx
+                .recv_timeout(left)
+                .map_err(|e| format!("no reply for id {id}: {e}"))?;
+            let v: Value = serde_json::from_str(&line).map_err(|e| format!("{e}: {line}"))?;
+            if v["id"] == id {
+                return Ok(v);
+            }
+        }
+    }
+
+    fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}}))?;
+        self.recv(id)
+    }
+
+    /// 止めて、標準エラーの内容を返す。
+    fn stop(mut self) -> String {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.log.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// 応答を期待値に書く形にする。エラーの印と、本文がいくつあるかも入れる。

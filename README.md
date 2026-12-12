@@ -2,7 +2,7 @@
 
 Unity プロジェクトの C# コードを、AI コーディングエージェント（Claude Code など）が**速く・少ないトークンで**検索・理解・編集するための MCP サーバーです。
 
-- 対象: C# のみ / Unity プロジェクトのみ
+- 対象: C# のみ / Unity プロジェクト(.NET のプロジェクトにも対応を進めています。[注意](docs/getting-started.md#net-のプロジェクトで使うとき))
 - 対応 OS: macOS / Windows
 - 構成: MCP の窓口と構文解析（第1層）は Rust（tree-sitter）。参照検索（第2層）は C#（Roslyn）のワーカーで、別に入れます
 
@@ -44,6 +44,9 @@ cd /path/to/YourUnityProject
 claude mcp remove csharp-mcp
 claude mcp add csharp-mcp -- csharp-mcp --worker /path/to/csharp-mcp/target/worker/csharp-mcp-worker
 ```
+
+.NET のプロジェクト(Unity でないフォルダ)では、ワーカーが IDE と同じく MSBuild の design-time build を行うので、**リポジトリの MSBuild のコードが動きます**。
+信頼していないリポジトリでは `--no-semantic` を付けてください([.NET のプロジェクトで使うとき](docs/getting-started.md#net-のプロジェクトで使うとき))。
 
 詳しくは次のドキュメントを見てください。
 

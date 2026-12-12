@@ -23,6 +23,8 @@ pub struct Context {
     apply_lock: std::sync::Mutex<()>,
     /// 読み込み(initialize / reload)を始めた時点の .cs。`projects` にないこれらのファイルを、外されたものとする。
     load_sources: std::sync::Mutex<Vec<PathBuf>>,
+    /// .NET: 取りこぼしの安全網の基準(`watch::sweep`)。`mark_load_start` で作る。Unity では None。
+    baseline: std::sync::Mutex<Option<crate::watch::Snapshot>>,
     pub cache: FileCache,
     /// 書き込みは 1 つずつ行う（読み込みから置き換えまでを直列にする。仕様 3.3 の単一ライター）。
     pub write_lock: std::sync::Mutex<()>,
@@ -50,6 +52,7 @@ impl Context {
             applied_projects: Default::default(),
             apply_lock: Default::default(),
             load_sources: Default::default(),
+            baseline: Default::default(),
             cache: FileCache::default(),
             write_lock: std::sync::Mutex::new(()),
             worker: None,
@@ -84,9 +87,65 @@ impl Context {
         self.read_workspace()
     }
 
-    /// 読み込みを始める直前に呼ぶ(ワーカーに initialize / reload を送る前)。今ある .cs を覚える。
+    /// .NET: 読み込みを始める直前に呼ぶ(ワーカーに initialize / reload を送る前)。
+    /// 今ある .cs(外されたファイルを見分ける)と、取りこぼしの安全網の基準を覚える。
     pub fn mark_load_start(&self) {
-        *self.load_sources.lock().unwrap_or_else(|e| e.into_inner()) = cs_files(self.guard.root());
+        let now = crate::watch::snapshot(self);
+        self.set_load_sources(&now);
+        *self.baseline.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    }
+
+    pub(crate) fn set_load_sources(&self, now: &crate::watch::Snapshot) {
+        let cs = now
+            .files
+            .keys()
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cs")))
+            .cloned()
+            .collect();
+        *self.load_sources.lock().unwrap_or_else(|e| e.into_inner()) = cs;
+    }
+
+    pub(crate) fn has_baseline(&self) -> bool {
+        self.baseline
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    /// 基準を置き換え、前のものを返す(基準がなければ置かずに None)。
+    pub(crate) fn replace_baseline(
+        &self,
+        now: crate::watch::Snapshot,
+    ) -> Option<crate::watch::Snapshot> {
+        let mut b = self.baseline.lock().unwrap_or_else(|e| e.into_inner());
+        // 取った時刻は、読み込みを始めたとき(mark_load_start)のものを残す(project.assets.json を見分ける)
+        b.as_mut().map(|old| {
+            let taken = old.taken;
+            std::mem::replace(old, crate::watch::Snapshot { taken, ..now })
+        })
+    }
+
+    /// ワーカーに送ったファイルの、基準の大きさと更新日時を今のものにする(安全網で 2 回送らない)。
+    pub fn refresh_baseline(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let mut b = self.baseline.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(b) = b.as_mut() else {
+            return;
+        };
+        for p in paths {
+            // 基準は snapshot と同じものだけを持つ(フォルダや .cs でないファイルを入れると、次の sweep で消えたとみなす)
+            let keep = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(crate::watch::is_baseline_file);
+            match std::fs::metadata(&p) {
+                Ok(m) if keep && m.is_file() => {
+                    b.files.insert(p, (m.len(), m.modified().ok()));
+                }
+                _ => {
+                    b.files.remove(&p);
+                }
+            }
+        }
     }
 
     fn read_workspace(&self) -> std::sync::Arc<Workspace> {
@@ -424,18 +483,6 @@ fn collect_cs_files(dir: &Path, unity: bool, out: &mut Vec<PathBuf>) {
         &mut entries,
     );
     out.extend(entries.into_iter().map(|e| e.path));
-}
-
-/// .NET のルートの下の .cs(除外するフォルダを除く)。
-pub fn cs_files(root: &Path) -> Vec<PathBuf> {
-    let mut entries = Vec::new();
-    collect_files(
-        root,
-        false,
-        &|n| n.to_ascii_lowercase().ends_with(".cs"),
-        &mut entries,
-    );
-    entries.into_iter().map(|e| e.path).collect()
 }
 
 /// 走査で見つけたファイル。サイズと更新日時は走査のついでに取る

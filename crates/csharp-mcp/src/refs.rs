@@ -117,9 +117,13 @@ struct WorkerRef {
 pub async fn find_references(ctx: Arc<Context>, q: RefQuery) -> Result<String, String> {
     let c = ctx.clone();
     let q2 = q.clone();
-    let target = tokio::task::spawn_blocking(move || resolve_target(&c, &q2))
-        .await
-        .map_err(|e| e.to_string())??;
+    let target = tokio::task::spawn_blocking(move || {
+        // .NET: 監視の取りこぼしを、聞く前に送る(Unity では何もしない)
+        crate::watch::sweep(&c);
+        resolve_target(&c, &q2)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
 
     let Some(worker) = ctx.worker.clone() else {
         return fallback(ctx, &q, target, "no C# worker is running").await;
@@ -1005,6 +1009,51 @@ mod tests {
                 .contains("X")
         );
         assert_eq!(ws.note_for("App/Late.cs"), None);
+    }
+
+    #[tokio::test]
+    async fn dotnet_sends_missed_changes_before_asking() {
+        let (d, mut ctx) = dotnet_sample();
+        let (w, seen) = fake_worker(ready(), |_| dotnet_result(json!({}))).await;
+        ctx.worker = Some(w);
+        ctx.mark_load_start();
+        // 監視が取りこぼした変更
+        fs::write(d.path().join("App/Other.cs"), "class Other { }\n").unwrap();
+        find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        let seen = seen.lock().unwrap();
+        let methods: Vec<&str> = seen.iter().map(|m| m["method"].as_str().unwrap()).collect();
+        assert_eq!(methods, ["filesChanged", "findReferences"]);
+        assert_eq!(seen[0]["params"]["paths"], json!(["App/Other.cs"]));
+    }
+
+    #[tokio::test]
+    async fn assets_known_only_after_the_load_do_not_trigger_a_reload_until_they_change() {
+        let (d, mut ctx) = dotnet_sample();
+        let assets = d.path().join("App/obj/project.assets.json");
+        fs::create_dir_all(assets.parent().unwrap()).unwrap();
+        fs::write(&assets, "{}").unwrap();
+        // 基準を取る時点では、ワーカーからまだ project.assets.json のパスを受け取っていない
+        ctx.mark_load_start();
+        let projects = json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[
+            {"name":"App","csproj":"App/App.csproj","targetOrder":0,"symbols":[],
+             "documents":["App/Player.cs","App/Other.cs"],"assets":"App/obj/project.assets.json"}]}});
+        let (w, seen) = fake_worker_with(&[projects], ready(), |_| dotnet_result(json!({}))).await;
+        w.wait_ready(Duration::from_secs(5)).await;
+        ctx.worker = Some(w);
+        let ctx = Arc::new(ctx);
+        find_references(ctx.clone(), dotnet_query()).await.unwrap();
+        // restore が書き直したら読み直す
+        fs::write(&assets, "{\"version\": 3}").unwrap();
+        find_references(ctx.clone(), dotnet_query()).await.unwrap();
+        let methods: Vec<String> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|m| m["method"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(methods, ["findReferences", "reload", "findReferences"]);
     }
 
     #[tokio::test]

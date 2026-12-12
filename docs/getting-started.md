@@ -114,15 +114,34 @@ claude mcp add csharp-mcp -- csharp-mcp --worker C:/path/to/csharp-mcp/target/wo
 
 ワーカーを更新するときは、MCP サーバー（Claude Code）を終了してから、`git pull` と同じ `dotnet publish` を実行し、起動し直します。
 
+## .NET のプロジェクトで使うとき
+
+ルートに `Assets/` と `ProjectSettings/ProjectVersion.txt` がなければ、.NET のプロジェクト(SDK 形式の `.csproj`、`.sln` / `.slnx` / `.slnf`)として読みます。
+読むものは、`--solution` で指定したもの、なければルート直下のソリューション(複数あれば名前順で最初)、なければルートの下の全 `.csproj` です。
+
+> **リポジトリのコードが動きます。** ワーカーは IDE(Visual Studio、Rider、VS Code の C# 拡張)と同じく、プロジェクトを開くときに MSBuild の design-time build を行います。
+> `.csproj`、`Directory.Build.props`、`.targets` などに書かれた MSBuild のコード(`Exec` などのタスク)が、あなたの権限で実行されます。
+> 信頼していないリポジトリでは、`--no-semantic` を付けて起動してください(第1層だけで動き、`find_references` は近似になります)。
+> `claude mcp add --scope user` で登録すると、Claude Code を開いたどのフォルダでもこれが起きます。信頼していないリポジトリを開くことがあるなら、プロジェクトごとに登録してください。
+> 起動するたびに、標準エラーにも同じ注意を 1 行出します(MCP クライアントはふつう表示しません)。
+
+- ワーカーを動かす PC に、プロジェクトをビルドできる .NET SDK が要ります(`global.json` があれば、その版)
+- 先に `dotnet restore` を済ませてください。restore していないプロジェクトがあると、参照の解決が欠けるので `degraded` になり、ログにその旨が出ます。
+  ワーカーは restore をしませんが、`Sdk="Name/1.0"` のような NuGet の SDK は、design-time build のときに NuGet から取ってきます(IDE と同じ)
+- design-time build は `obj/` にファイル(`GlobalUsings.g.cs` など)を書きます。IDE のビルドと同時に走ると、同じファイルを書き合うことがあります
+- `.csproj`、`*.props`、`*.targets`、ソリューション、`global.json`、`NuGet.config`、`packages.lock.json`、`project.assets.json` が変わると、裏で読み直します。
+  読み直しの間も `find_references` は前の中身(ファイルの変更は当たっている)で答え、`[NOTE:RELOADING]` を付けます
+- SDK がなくて読み込みに失敗したあとに SDK を入れたときは、MCP サーバー(Claude Code)を起動し直してください
+
 ## コマンドラインオプション
 
 | オプション | 内容 |
 | :--- | :--- |
-| `--root <DIR>` | 対象の Unity プロジェクト（既定: 現在のフォルダ） |
-| `--solution <PATH>` | プリプロセッサシンボルを読む `.csproj`（ルートからの相対パス）。`.sln` を指定すると、その `.sln` と同じフォルダの `.csproj` をすべて読む（`.sln` の中身は読まない）。省略するとルート直下の `.csproj` をすべて読み、1 つもなければ 3 階層下まで探す |
+| `--root <DIR>` | 対象の Unity プロジェクト、または .NET のプロジェクトのフォルダ（既定: 現在のフォルダ） |
+| `--solution <PATH>` | Unity: プリプロセッサシンボルを読む `.csproj`（ルートからの相対パス）。`.sln` を指定すると、その `.sln` と同じフォルダの `.csproj` をすべて読む（`.sln` の中身は読まない）。省略するとルート直下の `.csproj` をすべて読み、1 つもなければ 3 階層下まで探す。.NET: 読み込む `.csproj` / `.sln` / `.slnx` / `.slnf` |
 | `--read-only` | 書き込みをすべて拒否する |
 | `--allow-write <DIR>` | `Assets/` 以外にも書き込みを許可する（複数回指定できる。例: `--allow-write Packages/com.example.mypackage`） |
-| `--no-semantic` | C# ワーカーを起動しない（`find_references` は近似になる） |
+| `--no-semantic` | C# ワーカーを起動しない（`find_references` は近似になる）。.NET のプロジェクトで、リポジトリの MSBuild のコードを動かしたくないときにも使う |
 | `--worker <PATH>` | `find_references` に使う C# ワーカーの実行ファイル（既定: 環境変数 `CSHARP_MCP_WORKER`、なければ `csharp-mcp` と同じフォルダの `csharp-mcp-worker`） |
 | `-h`, `--help` | ヘルプ |
 | `-V`, `--version` | バージョン |
