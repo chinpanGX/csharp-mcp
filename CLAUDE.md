@@ -13,6 +13,7 @@ Unity の C# コードを AI が速く・軽く検索できるようにする MC
 - `spikes/RoslynUnityProbe`: Roslyn で Unity の csproj を読む検証ツール(C#)
 - `tests/fixtures/UnityProbeProject`: 検証用の小さな Unity プロジェクト
 - `.claude/hooks/guard-git.sh`: main への push などを止めるフック(テストは `tests/hooks/`)
+- `bench/`: Serena を基準線にしたベンチマーク(Python)。定義と実行のしかたは `docs/benchmark.md`
 
 ## コマンド
 
@@ -27,6 +28,7 @@ dotnet test worker/CSharpMcp.Worker.Tests -c Release
 dotnet publish worker/CSharpMcp.Worker -c Release -o target/worker
 cargo build -p csharp-mcp && cargo run -p csharp-mcp --example worker_e2e -- target/worker target/debug/csharp-mcp  # Windows では csharp-mcp.exe
 bash tests/hooks/guard-git.test.sh
+python -m unittest discover -s bench -p "test_*.py"
 ```
 
 クラウドのセッションでは .NET を取得できないので、C# のビルドとテストは CI で確かめます。
@@ -70,6 +72,7 @@ bash tests/hooks/guard-git.test.sh
 - **実際の使い方で測る**: 数千ファイルの規模で、起動直後だけでなく、編集、スクリプトの追加、csproj の再生成、
   ブランチの切り替えのあとも測る。時間だけでなく、CPU とメモリの増え方も載せる。
   結果は PR 本文に載せる。測れない環境では「Windows 実機での確認が必要」と書き、測るまでマージしない。
+- **ベンチマークは `docs/benchmark.md` の定義で測る**: 基準線は Serena。`bench/compare.py` の表を PR 本文に載せる。
 
 ## Unity を使う検証
 

@@ -3,3 +3,4 @@ bin/
 obj/
 roslyn-probe-result.txt
 /.serena/
+__pycache__/

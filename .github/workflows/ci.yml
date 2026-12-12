@@ -89,12 +89,20 @@ jobs:
         shell: bash
         run: bash tests/hooks/guard-git.test.sh
 
+  bench:
+    name: Bench scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s bench -p "test_*.py"
+
   # ブランチ保護の必須チェックはこのジョブだけにする。
   # マトリクスやジョブを増減しても保護設定を変えずに済む。
   ci-ok:
     name: CI OK
     if: always()
-    needs: [rust, dotnet, e2e, hooks]
+    needs: [rust, dotnet, e2e, hooks, bench]
     runs-on: ubuntu-latest
     steps:
       - name: すべてのジョブが成功したか確認
