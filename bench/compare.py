@@ -88,14 +88,15 @@ def answers(r):
 
 
 def skipped(runs):
-    """答えの大きさを比べるときに外す検索の番号 (参照検索, シンボル検索)。
-    どれかのツールで省略・近似・エラーになった検索は、すべてのツールで外す(切れた答えは小さく見えるため)"""
+    """答えの大きさを比べるときに外す検索の番号 (参照検索, シンボル検索, クラスの検索, 書き換え)。
+    どれかのツールで省略・近似・エラーになった検索と、失敗した書き換えは、すべてのツールで外す(切れた答えは小さく見えるため)"""
     ref = {i for r in runs for x in r["warm"] for i, q in enumerate(x["pass2"]) if q["cut"] or wrong(q)}
-    sym = {i for r in runs for x in r["warm"] for i, q in enumerate(x["symbols"]) if q["more"] or q["t"] is None}
-    return ref, sym
+    sym, types = ({i for r in runs for x in r["warm"] for i, q in enumerate(x.get(key, [])) if q["more"] or q["t"] is None} for key in ("symbols", "types"))
+    rewrites = {i for r in runs for x in r["warm"] for i, q in enumerate(x.get("rewrites", [])) if not q["ok"]}
+    return ref, sym, types, rewrites
 
 
-def metrics(r, skip_refs=frozenset(), skip_symbols=frozenset()):
+def metrics(r, skip_refs=frozenset(), skip_symbols=frozenset(), skip_types=frozenset(), skip_rewrites=frozenset()):
     """指標の名前 → (値, 単位)。複数回の計測は中央値(メモリは最大)。正しい答えが返らなかった時間は NEVER"""
     def times(pairs, key="t"):
         return [NEVER if wrong(q, s) else q[key] for q, s in pairs]
@@ -114,6 +115,14 @@ def metrics(r, skip_refs=frozenset(), skip_symbols=frozenset()):
     sym_tokens = [q.get("tokens") for x in w for i, q in enumerate(x["symbols"]) if i not in skip_symbols]
 
     uncounted = any(None in x for x in ref_tokens) or None in sym_tokens  # トークンを数えていない答えが 1 つでもあれば出さない
+
+    types = [q for x in w for i, q in enumerate(x.get("types", [])) if i not in skip_types]
+    reads, writes = ([q[k] for x in w for i, q in enumerate(x.get("rewrites", [])) if i not in skip_rewrites and q[k]] for k in ("read", "write"))
+
+    def size(rows, key):
+        """1 回の中央値。トークンは、数えていない答えが 1 つでもあれば出さない"""
+        v = [q.get(key) for q in rows]
+        return None if None in v else med(v)
 
     def seen(key, part="seen"):
         v = [never(x[key][part]) for x in w]
@@ -146,11 +155,18 @@ def metrics(r, skip_refs=frozenset(), skip_symbols=frozenset()):
         "参照検索の答え 1 回の中央値": (med([c for x in ref_chars for c in x]), "文字"),
         "参照検索の答えの合計": (med([sum(x) for x in ref_chars if x]), "文字"),
         "シンボル検索の答え 1 回の中央値": (med([q["chars"] for x in w for i, q in enumerate(x["symbols"]) if i not in skip_symbols]), "文字"),
+        "クラスの検索の答え 1 回の中央値": (size(types, "chars"), "文字"),
+        # 書き換えは、AI が書く呼び出しの引数と、AI が読む答えの合計
+        "メンバーを読む 1 回の中央値": (size(reads, "chars"), "文字"),
+        "メンバーを書き換える 1 回の中央値": (size(writes, "chars"), "文字"),
         # 同じものを、Claude の tokenizer で数えたトークン数で(run.py tokens で書き足した結果だけ)
         "ツールの説明の大きさ(トークン)": (r["meta"].get("tool_definition_tokens"), "トークン"),
         "参照検索の答え 1 回の中央値(トークン)": (None if uncounted else med([c for x in ref_tokens for c in x]), "トークン"),
         "参照検索の答えの合計(トークン)": (None if uncounted else med([sum(x) for x in ref_tokens if x]), "トークン"),
         "シンボル検索の答え 1 回の中央値(トークン)": (None if uncounted else med(sym_tokens), "トークン"),
+        "クラスの検索の答え 1 回の中央値(トークン)": (size(types, "tokens"), "トークン"),
+        "メンバーを読む 1 回の中央値(トークン)": (size(reads, "tokens"), "トークン"),
+        "メンバーを書き換える 1 回の中央値(トークン)": (size(writes, "tokens"), "トークン"),
     }
 
 
@@ -174,6 +190,8 @@ def counts(r):
     undone = [x[k]["undone"] for x in w for k in ("edit_seen", "edit_other_seen", "script_seen")]  # 一括変更は、戻すところも測る
     every = [q for q, _ in cold + p1 + p2]
     searches = [q for x in w for q in x["symbols"]]
+    types = [q for x in w for q in x.get("types", [])]
+    rewrites = [q for x in w for q in x.get("rewrites", [])]
     default = r.get("cold_default")
     write = [x["bulk_changed"]["write_s"] for x in w if "write_s" in x["bulk_changed"]]
 
@@ -195,6 +213,9 @@ def counts(r):
         "2 巡目の近似・エラー": failed([q for q, _ in p2]),
         "省略された答え(2 巡目)": f"{sum(q['cut'] for q, _ in p2)} (of {len(p2)})",
         "省略された答え(シンボル検索)": f"{sum(q['more'] for q in searches)} (of {len(searches)})",
+        "省略された答え(クラスの検索)": f"{sum(q['more'] for q in types)} (of {len(types)})",
+        "書き換えの失敗": f"{sum(not q['ok'] for q in rewrites)} (of {len(rewrites)})",
+        "書き換えで、足した行のほかも変わった": f"{sum(q['ok'] and not q['exact'] for q in rewrites)} (of {len(rewrites)})",
         "読み込みが不完全な答え([WARN:DEGRADED])": f"{sum(q['degraded'] for q in every)} (of {len(every)})",
         "変更を待つ間に近似があった場面": f"{sum(c['fallback'] for c in changes)} (of {len(changes)})",
         "戻したのが伝わらなかった場面": f"{sum(u is None for u in undone)} (of {len(undone)})",
@@ -206,7 +227,7 @@ def counts(r):
 
 def errors(r):
     """エラーになった答えの中身(1 行目)。同じものは 1 回だけ"""
-    rows = r["cold"] + [q for x in r["warm"] for q in [x["first"]] + x["pass1"] + x["pass2"] + x["symbols"]]
+    rows = r["cold"] + [q for x in r["warm"] for q in [x["first"]] + x["pass1"] + x["pass2"] + x["symbols"] + x.get("types", []) + x.get("rewrites", [])]
     return list(dict.fromkeys(q["head"].split("\n")[0] for q in rows if q.get("head")))
 
 
@@ -215,8 +236,8 @@ def output_agreement(a, b):
     def shas(r):
         w = r["warm"]
         out = {"起動直後": [c["sha"] for c in r["cold"]], "起動から最初の結果": [x["first"]["sha"] for x in w]}
-        for name, key in (("1 巡目", "pass1"), ("2 巡目", "pass2"), ("シンボル検索", "symbols")):
-            out[name] = [q["sha"] for x in w for q in x[key]]
+        for name, key in (("1 巡目", "pass1"), ("2 巡目", "pass2"), ("シンボル検索", "symbols"), ("クラスの検索", "types")):
+            out[name] = [q["sha"] for x in w for q in x.get(key, [])]
         for name, key in (("編集のあと", "edit_seen"), ("別のファイルの編集のあと", "edit_other_seen"), ("スクリプトの追加のあと", "script_seen"),
                           ("一括変更のあと", "bulk_changed"), ("戻したあと", "bulk_restored")):
             out[name] = [x[key]["sha"] for x in w]
@@ -228,7 +249,7 @@ def output_agreement(a, b):
 
 def last(r, key):
     """最後の回の答え。続けて使う場面まで測れていなければ空"""
-    return r["warm"][-1][key] if r["warm"] else []
+    return r["warm"][-1].get(key, []) if r["warm"] else []
 
 
 def agreement(line, other):
@@ -251,10 +272,10 @@ def agreement(line, other):
     return same, skipped, len(a), both, only_line, only_other, diffs
 
 
-def symbol_agreement(line, other):
-    """最後の計測のシンボル検索で、ちょうどその名前の宣言があるファイルの集合が一致するか。
+def symbol_agreement(line, other, key="symbols"):
+    """最後の計測のシンボル検索(key が types なら、クラスの検索)で、ちょうどその名前の宣言があるファイルの集合が一致するか。
     (一致, 比べなかった, 全部, [(名前, 基準線だけにあるファイル, 相手だけにあるファイル)])。どちらかがエラー・省略なら比べない"""
-    a, b = last(line, "symbols"), last(other, "symbols")
+    a, b = last(line, key), last(other, key)
     same = skipped = 0
     diffs = []
     for x, y in zip(a, b):
@@ -300,9 +321,10 @@ def main(argv=None):
     print()
     print(f"✓ は基準線({labels[0]})以下、✗ は基準線より悪い、または正しい答えが出なかった。かっこの中は、回ごとの値の最小〜最大。")
     print("「出なかった」は、エラー、近似、読み込みが不完全([WARN:DEGRADED])、同じツールの 2 巡目と違う答え、時間切れのどれか。その時間は数えていない。")
-    n_refs, n_symbols = len(last(line, "pass2")), len(last(line, "symbols"))
-    print(f"答えの大きさは、どのツールでも省略・近似・エラーのなかった検索だけで比べた"
-          f"(参照検索 {n_refs - len(skip[0])} / {n_refs} 個、シンボル検索 {n_symbols - len(skip[1])} / {n_symbols} 個)。")
+    kept = "、".join(f"{name} {len(last(line, key)) - len(s)} / {len(last(line, key))} 個" for name, key, s in zip(
+        ("参照検索", "シンボル検索", "クラスの検索", "書き換え"), ("pass2", "symbols", "types", "rewrites"), skip))
+    print(f"答えの大きさは、どのツールでも省略・近似・エラーのなかった検索と、どのツールでも失敗しなかった書き換えだけで比べた({kept})。")
+    print("書き換えの大きさは、呼び出しの引数(JSON)と答えの合計。")
     for r in runs[1:]:
         same, skipped_, total, both, ol, oo, diffs = agreement(line, r)
         print()
@@ -312,6 +334,10 @@ def main(argv=None):
             print(f"- {name}: {labels[0]} だけ {nx} 件 {x}、{r['meta']['label']} だけ {ny} 件 {y}")
         same, skipped_, total, diffs = symbol_agreement(line, r)
         print(f"シンボル検索(ちょうどその名前の宣言があるファイル): 一致 {same} / 比べなかった {skipped_} / 全 {total}")
+        for name, x, y in diffs:
+            print(f"- {name}: {labels[0]} だけ {len(x)} 件 {x[:3]}、{r['meta']['label']} だけ {len(y)} 件 {y[:3]}")
+        same, skipped_, total, diffs = symbol_agreement(line, r, "types")
+        print(f"クラスの検索(ちょうどその名前の宣言があるファイル): 一致 {same} / 比べなかった {skipped_} / 全 {total}")
         for name, x, y in diffs:
             print(f"- {name}: {labels[0]} だけ {len(x)} 件 {x[:3]}、{r['meta']['label']} だけ {len(y)} 件 {y[:3]}")
     for r in runs:

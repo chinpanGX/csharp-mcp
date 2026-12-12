@@ -5,6 +5,7 @@
 2. ツールごとに測る(1 つずつ動かす。同時に動かさない):
    python bench/run.py measure --tool serena --project P --symbols symbols.json --label serena --out serena.json
    python bench/run.py measure --tool csharp-mcp --csharp-mcp EXE --worker WORKER --project P --symbols symbols.json --label main --out main.json
+   measure は、検索の場面のあとに、メンバーを読んで書き換える場面も測る(終わったらファイルを元に戻す)。
 3. AI が読む量をトークン数で数える(Anthropic の API の count_tokens。計測とは別に動かす):
    python bench/run.py tokens serena.json main.json
 4. 比べる: python bench/compare.py serena.json main.json
@@ -43,6 +44,8 @@ OTHER_CALL = "_inventory.Add(1);"
 NEW_SCRIPT = "Assets/Scripts/NewScript.cs"
 BULK_FILES = 2000
 BULK_NEW = 20  # 一括変更で足すファイルの数
+TYPE_KINDS = [5, 10, 11, 23]  # クラスの検索で Serena に渡す LSP の SymbolKind(Class, Enum, Interface, Struct)
+REWRITE_MARK = "// BenchRewrite"  # 書き換えの場面で、宣言に足すコメントの行
 TOKEN_MODEL = "claude-opus-5-5"  # トークン数はモデルの tokenizer で変わるので、結果に残す
 HEAVY_FILES = 20  # 名前がこの数以上のファイルに現れるシンボルを「多い」層にする
 WAIT_MS = 30000  # csharp-mcp の wait_for_ready_ms(最大)。既定(2500)での近似の数は別に測る
@@ -87,14 +90,15 @@ def with_position(root, q, decl):
 
 # ---- ツールごとの起動と検索 ----
 
-def start(tool, a):
+def start(tool, a, extra=()):
+    """extra は csharp-mcp に足す引数(Serena には渡さない)"""
     root = pathlib.Path(a.project)
     if tool == "serena":
         env = dict(os.environ, SERENA_HOME=str(pathlib.Path(a.serena_home).resolve()), PYTHONIOENCODING="utf-8")
         cmd = [a.serena, "start-mcp-server", "--project", str(root), "--context", "claude-code", "--agent-interface", "tools",
                "--enable-web-dashboard", "false", "--open-web-dashboard", "false"]
         return Mcp(cmd, root, env)
-    return Mcp([a.csharp_mcp, "--root", str(root), "--worker", a.worker], root, dict(os.environ))
+    return Mcp([a.csharp_mcp, "--root", str(root), "--worker", a.worker, *extra], root, dict(os.environ))
 
 
 def parse_refs(tool, t):
@@ -153,12 +157,13 @@ def symbol_files(tool, t, name):
     return sorted({f for f, n in found if n == name and f.endswith(".cs") and not f.startswith("Library/")}), more  # .cs だけ(Serena はフォルダも返す)
 
 
-def symbol_search(tool, m, name):
-    """名前でシンボルを探す。t は秒(エラーなら None)。csharp-mcp は件数の上限を最大(200)にする(Serena に上限はない)"""
+def symbol_search(tool, m, name, types=False):
+    """名前でシンボルを探す。t は秒(エラーなら None)。csharp-mcp は件数の上限を最大(200)にする(Serena に上限はない)。
+    types なら、型(クラス、構造体、インターフェース、enum)だけを探す"""
     if tool == "serena":
-        t, e, dt = m.call("find_symbol", name_path_pattern=name, substring_matching=True)
+        t, e, dt = m.call("find_symbol", name_path_pattern=name, substring_matching=True, **({"include_kinds": TYPE_KINDS} if types else {}))
     else:
-        t, e, dt = m.call("search_symbols", query=name, limit=200)
+        t, e, dt = m.call("search_symbols", query=name, limit=200, **({"kind": "type"} if types else {}))
     try:
         files, more = ([], False) if e else symbol_files(tool, t, name)
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -274,7 +279,7 @@ def bulk_plan(root):
     return {"files": files, "pairs": pairs, "added": added, "csprojs": csprojs}
 
 
-def leftovers(root, bulk_files):
+def leftovers(root, bulk_files, rewritten=()):
     """前の計測が途中で止まって残った書き換え(ファイルの相対パス)。残っていると、それを「元」として測ってしまう"""
     def has(path, *marks):
         return path.is_file() and any(m in path.read_text("utf-8-sig", "replace") for m in marks)
@@ -282,6 +287,7 @@ def leftovers(root, bulk_files):
     found = [f for f, marks in ((INV, ("BenchEdit", "BenchBulk")), (OTHER, ("_inventory.Add(7);",))) if has(root / f, *marks)]
     found += [NEW_SCRIPT] if (root / NEW_SCRIPT).exists() else []
     found += [f for f in bulk_files if has(root / f, "class BenchBulk")]
+    found += [f for f in rewritten if has(root / f, REWRITE_MARK)]
     found += [p.relative_to(root).as_posix() for p in (root / "Packages").rglob("*BenchBulkNew.cs")]
     found += [p.name for p in root.glob("*.csproj") if has(p, "BenchBulkNew.cs", "NewScript.cs")]
     return sorted(found)
@@ -388,9 +394,94 @@ def scenario_warm(tool, a, qs, root, plan):
             raise
         r["bulk_restored"] = timed(restore, [(ask, [INV, at], False)])
         r["stats_end"] = m.stats()
+        # クラスだけの検索。使うのは答えの大きさだけなので、時間・メモリ・CPU の指標を変えないように、それらを測ったあとに置く
+        r["types"] = [symbol_search(tool, m, q["name"], types=True) for q in qs if q["kind"] == "T"]
     finally:
         m.close()
     return r
+
+
+def marked(body):
+    """宣言 body の 1 行目のすぐ下に、目印のコメントの行を足す。字下げは次の行(なければ 1 行目)に、改行は 1 行目に合わせる"""
+    lines = body.split("\n")
+    like = next((l for l in lines[1:] if l.strip()), lines[0])
+    mark = like[:len(like) - len(like.lstrip())] + REWRITE_MARK + ("\r" if len(lines) > 1 and lines[0].endswith("\r") else "")
+    return "\n".join(lines[:1] + [mark] + lines[1:])
+
+
+def declaration(tool, t):
+    """メンバーを読んだ答え t から、(宣言の文字列, csharp-mcp の anchor, その hash)。読み取れなければ None"""
+    if tool == "serena":
+        try:
+            found = json.loads(t)
+            return (found[0]["body"], None, None) if len(found) == 1 else None
+        except (ValueError, KeyError, TypeError):
+            return None
+    x = re.search(r"^--- (.+?) \[L\d+-L\d+\] \(hash=(\w+)\) ---\n", t, re.M)  # 見出し行([NOTE:...] など)は、この行より上
+    return (t[x.end():].rstrip("\n"), x.group(1), x.group(2)) if x else None
+
+
+def edit_check(original, new):
+    """書き換えたあとのファイル new が、元の original に目印の行を 1 つ足しただけか。(足されたか, バイト列まで同じか)。
+    足されたかは、改行の違い(LF と CRLF)を見ないで比べる。バイト列まで同じかは、足した行の改行も元のファイルと同じかを見る"""
+    def without_mark(data):
+        lines = data.split(b"\n")
+        at = [i for i, l in enumerate(lines) if l.strip() == REWRITE_MARK.encode()]
+        return (b"\n".join(lines[:at[0]] + lines[at[0] + 1:]), lines[at[0]].endswith(b"\r")) if len(at) == 1 else (None, False)
+
+    rest, cr = without_mark(new)
+    if rest is None or rest.replace(b"\r\n", b"\n") != original.replace(b"\r\n", b"\n"):
+        return False, False
+    return True, rest == original and cr == (b"\r\n" in original)
+
+
+def rewrite_targets(qs):
+    """書き換える場面で使うシンボル。メソッドだけ。オーバーロードは、csharp-mcp に名前だけでは指せないので外す"""
+    return [q for q in qs if q["kind"] == "M" and not q["np"].endswith("]")]
+
+
+def rewrite(tool, m, q, root):
+    """メンバー q を読み、読んだ宣言に目印の行を足したもので、宣言の全体を置き換える。終わったらファイルを元に戻す。
+    read と write は、AI が書く呼び出しの引数(JSON)と、AI が読む答えをつないだ文字列。write は、読めなければ None。
+    ok は目印の行が足されたか、exact はファイルのほかのバイトが変わっていないか"""
+    def said(args, answer):
+        text = json.dumps(args, ensure_ascii=False) + "\n" + answer
+        return {"chars": len(text), "text": text}
+
+    path = root / q["path"]
+    original = path.read_bytes()
+    if tool == "serena":
+        name, args = "find_symbol", {"name_path_pattern": q["np"], "relative_path": q["path"], "include_body": True}
+    else:
+        name, args = "get_symbol_body", {"path": q["path"], "anchors": [q["name"]]}
+    t, e, _ = m.call(name, **args)
+    out = {"name": q["name"], "read": said(args, t), "write": None, "ok": False, "exact": False, "head": ""}
+    d = None if e else declaration(tool, t)
+    if d:
+        body, anchor, sha = d
+        if tool == "serena":
+            name, args = "replace_symbol_body", {"name_path": q["np"], "relative_path": q["path"], "body": marked(body)}
+        else:
+            name, args = "edit_symbol", {"path": q["path"], "action": "replace_member", "anchor": anchor, "expected_hash": sha, "new_code": marked(body)}
+        try:
+            t, e, _ = m.call(name, **args)
+            out["write"] = said(args, t)
+            out["ok"], out["exact"] = (False, False) if e else edit_check(original, path.read_bytes())
+        finally:
+            write(path, original)
+    if not out["ok"]:
+        out["head"] = t[:300] if e or not d else "the file is not the original plus the marked line"
+    return out
+
+
+def scenario_rewrite(tool, a, qs, root):
+    """メンバーを読んで書き換える。選んだシンボルは Packages/ にあるので、csharp-mcp は Packages/ にも書けるようにして起動する。
+    検索の場面の起動のしかたを変えないように、別のセッションで測る"""
+    m = start(tool, a, ["--allow-write", "Packages"])
+    try:
+        return [rewrite(tool, m, q, root) for q in rewrite_targets(qs)]
+    finally:
+        m.close()
 
 
 def name_files(texts):
@@ -500,7 +591,7 @@ def cmd_measure(a):
     symbols = pathlib.Path(a.symbols).read_bytes()
     qs = json.loads(symbols)["symbols"]
     plan = bulk_plan(root)
-    left = leftovers(root, plan["files"])
+    left = leftovers(root, plan["files"], [q["path"] for q in rewrite_targets(qs)])
     if left:
         sys.exit(f"the project still has edits from a stopped run; create it again: {left[:5]} ({len(left)} files)")
     first = with_position(root, dict(FIRST), FIRST["decl"])
@@ -553,9 +644,12 @@ def cmd_measure(a):
         for i in range(a.runs):
             w = scenario_warm(a.tool, a, qs, root, plan)
             res["warm"].append(w)
+            save()  # 書き換えの場面で止まっても、ここまでの結果を残す
+            w["rewrites"] = scenario_rewrite(a.tool, a, qs, root)
             say(f"  warm run{i + 1}: first={w['first']['since_start']}s " + " ".join(
                 f"{k}={w[k]['seen']}{' FALLBACK' if w[k]['fallback'] else ''}"
-                for k in ("edit_seen", "edit_other_seen", "script_seen", "bulk_changed", "bulk_restored")) + f" stats={w['stats_end']}")
+                for k in ("edit_seen", "edit_other_seen", "script_seen", "bulk_changed", "bulk_restored")) + f" stats={w['stats_end']}"
+                + f" rewrites={sum(x['ok'] for x in w['rewrites'])}/{len(w['rewrites'])}")
             save()
         res["complete"] = True
     finally:
@@ -580,7 +674,8 @@ def add_tokens(res, count):
     if defs is not None:
         api = [{"name": t["name"], "input_schema": t["inputSchema"], **({"description": t["description"]} if t.get("description") else {})} for t in defs]
         res["meta"]["tool_definition_tokens"] = tokens(".", api) - tokens(".")
-    for q in (q for w in res["warm"] for q in w["pass2"] + w["symbols"] if "text" in q):
+    rewrites = lambda w: [x[k] for x in w.get("rewrites", []) for k in ("read", "write") if x[k]]  # noqa: E731
+    for q in (q for w in res["warm"] for q in w["pass2"] + w["symbols"] + w.get("types", []) + rewrites(w) if "text" in q):
         q["tokens"] = tokens(q["text"]) - frame if q["text"] else 0
     res["meta"]["token_model"] = TOKEN_MODEL
 
