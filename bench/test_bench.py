@@ -782,9 +782,73 @@ class Rewrites(unittest.TestCase):
     def test_counts_rewrites_that_failed_or_changed_other_lines(self):
         r = result(types=[sym(), sym(more=True)], rewrites=[rewritten(), rewritten(exact=False), rewritten(ok=False, exact=False)])
         c = compare.counts(r)
-        self.assertEqual(c["省略された答え(クラスの検索)"], "1 (of 2)")
+        self.assertEqual(c["クラスの検索の省略・エラー"], "1 / 0 (of 2)")
         self.assertEqual(c["書き換えの失敗"], "1 (of 3)")
         self.assertEqual(c["書き換えで、足した行のほかも変わった"], "1 (of 3)")
+
+    def test_failed_class_search_is_counted_as_an_error(self):
+        r = result(types=[sym(), sym(t=None), sym(more=True)])
+        self.assertEqual(compare.counts(r)["クラスの検索の省略・エラー"], "1 / 1 (of 3)")
+
+    def test_file_is_put_back_when_the_write_is_interrupted(self):
+        root = self.project()
+
+        class Interrupted(FakeTool):
+            def call(self, tool, **args):
+                r = super().call(tool, **args)
+                if tool == "edit_symbol":
+                    raise KeyboardInterrupt
+                return r
+
+        with self.assertRaises(KeyboardInterrupt):
+            run.rewrite("csharp-mcp", Interrupted(root), self.Q, root)
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+
+    def test_write_that_lands_after_its_time_limit_is_undone_and_counted_as_a_failure(self):
+        # 時間切れのあともサーバーは書き込みを続ける。終了を待ってから、もう一度元に戻す
+        root = self.project()
+
+        class Late(FakeTool):
+            def call(self, tool, **args):
+                if tool == "edit_symbol":
+                    self.late = lambda: super(Late, self).call(tool, **args)
+                    return "(no answer in 120s)", True, 120.0
+                return super().call(tool, **args)
+
+            def close(self):
+                self.late()
+
+        out = run.scenario_rewrite("csharp-mcp", None, [self.Q], root, start=lambda *a: Late(root))
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+        self.assertEqual([(x["ok"], x["exact"]) for x in out], [(False, False)])
+
+    def test_rewrites_that_worked_stay_ok_after_the_session(self):
+        root = self.project()
+
+        class Closing(FakeTool):
+            def close(self):
+                pass
+
+        out = run.scenario_rewrite("csharp-mcp", None, [self.Q], root, start=lambda *a: Closing(root))
+        self.assertEqual([(x["ok"], x["exact"]) for x in out], [(True, True)])
+
+    def test_kept_counts_use_the_longest_list_when_the_baseline_was_measured_before_these_scenes(self):
+        import contextlib, io, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for label, extra in (("serena", {}), ("main", {"types": [sym(), sym(more=True)], "rewrites": [rewritten()]})):
+                r = result(label=label, cold=[row(since_start=1.0)], pass1=[row()], pass2=[row()], **extra)
+                r["meta"].update(os="W", machine="x", cores=8, dotnet="10", project_cs=1, csproj=1, symbols=1, tool_version="v", date="d")
+                paths.append(str(pathlib.Path(d) / f"{label}.json"))
+                pathlib.Path(paths[-1]).write_text(json.dumps(r), "utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                compare.main(paths)
+        self.assertIn("クラスの検索 1 / 2 個、書き換え 1 / 1 個", out.getvalue())
+
+    def test_output_agreement_leaves_out_class_searches_when_one_result_has_none(self):
+        a, b = result(types=[sym(sha="1")]), result()
+        self.assertNotIn("クラスの検索", [name for name, _, _ in compare.output_agreement(a, b)])
 
     def test_results_measured_before_these_scenes_show_blanks(self):
         r = result()

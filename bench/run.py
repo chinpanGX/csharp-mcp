@@ -294,7 +294,7 @@ def leftovers(root, bulk_files, rewritten=()):
 
 
 def scenario_warm(tool, a, qs, root, plan):
-    """1 つのプロセスで: 最初の検索 → 全シンボル 2 巡 → シンボル検索 → 編集 → 別のファイルの編集 → スクリプトの追加 → 一括変更"""
+    """1 つのプロセスで: 最初の検索 → 全シンボル 2 巡 → シンボル検索 → 編集 → 別のファイルの編集 → スクリプトの追加 → 一括変更 → クラスの検索"""
     first = with_position(root, dict(FIRST), FIRST["decl"])
     add = with_position(root, {"path": INV, "name": "Add", "kind": "M", "np": "Inventory/Add[0]"}, ADD_DECL)
     r = {}
@@ -474,14 +474,24 @@ def rewrite(tool, m, q, root):
     return out
 
 
-def scenario_rewrite(tool, a, qs, root):
+def scenario_rewrite(tool, a, qs, root, start=start):
     """メンバーを読んで書き換える。選んだシンボルは Packages/ にあるので、csharp-mcp は Packages/ にも書けるようにして起動する。
     検索の場面の起動のしかたを変えないように、別のセッションで測る"""
+    targets = rewrite_targets(qs)
+    saved = [(root / q["path"]).read_bytes() for q in targets]
+    out = []
     m = start(tool, a, ["--allow-write", "Packages"])
     try:
-        return [rewrite(tool, m, q, root) for q in rewrite_targets(qs)]
+        out += [rewrite(tool, m, q, root) for q in targets]
     finally:
         m.close()
+        # 時間切れになった書き込みを、サーバーがあとから済ませることがある。サーバーが終わってから、もう一度確かめて元に戻す
+        for i, (q, original) in enumerate(zip(targets, saved)):
+            if (root / q["path"]).read_bytes() != original:
+                write(root / q["path"], original)
+                if i < len(out):
+                    out[i].update(ok=False, exact=False, head="the file changed after the edit was undone")
+    return out
 
 
 def name_files(texts):

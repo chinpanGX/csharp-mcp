@@ -213,7 +213,7 @@ def counts(r):
         "2 巡目の近似・エラー": failed([q for q, _ in p2]),
         "省略された答え(2 巡目)": f"{sum(q['cut'] for q, _ in p2)} (of {len(p2)})",
         "省略された答え(シンボル検索)": f"{sum(q['more'] for q in searches)} (of {len(searches)})",
-        "省略された答え(クラスの検索)": f"{sum(q['more'] for q in types)} (of {len(types)})",
+        "クラスの検索の省略・エラー": f"{sum(q['more'] for q in types)} / {sum(q['t'] is None for q in types)} (of {len(types)})",
         "書き換えの失敗": f"{sum(not q['ok'] for q in rewrites)} (of {len(rewrites)})",
         "書き換えで、足した行のほかも変わった": f"{sum(q['ok'] and not q['exact'] for q in rewrites)} (of {len(rewrites)})",
         "読み込みが不完全な答え([WARN:DEGRADED])": f"{sum(q['degraded'] for q in every)} (of {len(every)})",
@@ -237,14 +237,15 @@ def output_agreement(a, b):
         w = r["warm"]
         out = {"起動直後": [c["sha"] for c in r["cold"]], "起動から最初の結果": [x["first"]["sha"] for x in w]}
         for name, key in (("1 巡目", "pass1"), ("2 巡目", "pass2"), ("シンボル検索", "symbols"), ("クラスの検索", "types")):
-            out[name] = [q["sha"] for x in w for q in x.get(key, [])]
+            if key != "types" or any("types" in x for x in w):  # この場面より前に測った結果には、クラスの検索がない
+                out[name] = [q["sha"] for x in w for q in x[key]]
         for name, key in (("編集のあと", "edit_seen"), ("別のファイルの編集のあと", "edit_other_seen"), ("スクリプトの追加のあと", "script_seen"),
                           ("一括変更のあと", "bulk_changed"), ("戻したあと", "bulk_restored")):
             out[name] = [x[key]["sha"] for x in w]
         return out
 
     x, y = shas(a), shas(b)
-    return [(k, sum(p == q for p, q in zip(x[k], y[k])), len(x[k])) for k in x]
+    return [(k, sum(p == q for p, q in zip(x[k], y[k])), len(x[k])) for k in x if k in y]
 
 
 def last(r, key):
@@ -321,7 +322,8 @@ def main(argv=None):
     print()
     print(f"✓ は基準線({labels[0]})以下、✗ は基準線より悪い、または正しい答えが出なかった。かっこの中は、回ごとの値の最小〜最大。")
     print("「出なかった」は、エラー、近似、読み込みが不完全([WARN:DEGRADED])、同じツールの 2 巡目と違う答え、時間切れのどれか。その時間は数えていない。")
-    kept = "、".join(f"{name} {len(last(line, key)) - len(s)} / {len(last(line, key))} 個" for name, key, s in zip(
+    total = lambda key: max(len(last(r, key)) for r in runs)  # noqa: E731  新しい場面のない結果や、途中で止まった結果が基準線のこともある
+    kept = "、".join(f"{name} {total(key) - len(s)} / {total(key)} 個" for name, key, s in zip(
         ("参照検索", "シンボル検索", "クラスの検索", "書き換え"), ("pass2", "symbols", "types", "rewrites"), skip))
     print(f"答えの大きさは、どのツールでも省略・近似・エラーのなかった検索と、どのツールでも失敗しなかった書き換えだけで比べた({kept})。")
     print("書き換えの大きさは、呼び出しの引数(JSON)と答えの合計。")
