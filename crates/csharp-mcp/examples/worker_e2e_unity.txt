@@ -1,0 +1,107 @@
+### find_references {"path":"Assets/A.cs","anchor":"M"}
+[DEF] Assets/A.cs:4 | M:A.M()#09dc3a | /* 体力 */ public void M() {}
+[CALL] Assets/B.cs:5 | M:B.N()#2e4ea0 | new A().M();
+
+### find_references {"path":"Assets/Player.cs","anchor":"Update"}
+[NOTE:UNITY_IMPLICIT_REF symbol="Player.Update()" reason="Unity calls this message method by reflection; it may have no callers in code"]
+[DEF] Assets/Player.cs:17 | M:Player.Update()#3c45b8 | void Update()
+
+### find_references {"path":"Assets/Player.cs","anchor":"hp"}
+[NOTE:UNITY_IMPLICIT_REF symbol=Player.hp reason="serialized field; its value may come from scenes, prefabs or assets"]
+[DEF] Assets/Player.cs:12 | F:Player.hp#58ba94 | [SerializeField] int hp;
+[WRITE] Assets/Player.cs:19 | M:Player.Update()#3c45b8 | hp++;
+
+### find_references {"path":"Assets/Player.cs","anchor":"speed"}
+[NOTE:UNITY_IMPLICIT_REF symbol=Player.speed reason="serialized field; its value may come from scenes, prefabs or assets"]
+[DEF] Assets/Player.cs:14 | F:Player.speed#7477e6 | public float speed;
+[READ] Assets/Player.cs:21 | M:Player.Update()#3c45b8 | cache = (int)speed;
+
+### find_references {"path":"Assets/Player.cs","anchor":"cache"}
+[DEF] Assets/Player.cs:15 | F:Player.cache#7427c6 | [System.NonSerialized] public int cache;
+[WRITE] Assets/Player.cs:21 | M:Player.Update()#3c45b8 | cache = (int)speed;
+
+### find_references {"path":"Assets/Player.cs","anchor":"thing"}
+[DEF] Assets/Player.cs:13 | F:Player.thing#136d43 | IThing thing;
+[READ] Assets/Player.cs:20 | M:Player.Update()#3c45b8 | thing.Do();
+
+### find_references {"path":"Assets/Player.cs","anchor":"IThing","kind":"implementations"}
+[IMPL] Assets/Player.cs:5 | T:Thing#02fcce | public class Thing : IThing
+
+### find_references {"path":"Assets/Player.cs","line":7,"column":17}
+[DEF] Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do() {}
+[CALL] Assets/Player.cs:20 | M:Player.Update()#3c45b8 | thing.Do();
+[CALL] Assets/Player.cs:23 | M:Player.Update()#3c45b8 | new Thing().Do();
+
+### find_references {"path":"Assets/Settings.cs","anchor":"level"}
+[NOTE:UNITY_IMPLICIT_REF symbol=Stats.level reason="serialized field; its value may come from scenes, prefabs or assets"]
+[DEF] Assets/Settings.cs:6 | F:Stats.level#676d05 | public int level;
+
+### find_references {"path":"Assets/Settings.cs","anchor":"OnEnable"}
+[NOTE:UNITY_IMPLICIT_REF symbol="Config.OnEnable()" reason="Unity calls this message method by reflection; it may have no callers in code"]
+[DEF] Assets/Settings.cs:11 | M:Config.OnEnable()#5fa89b | void OnEnable() {}
+
+### find_references {"path":"Assets/Settings.cs","anchor":"value"}
+[DEF] Assets/Settings.cs:16 | F:Plain.value#97fdd8 | public int value;
+
+### find_references {"path":"Assets/Settings.cs","anchor":"Update"}
+[DEF] Assets/Settings.cs:17 | M:Plain.Update()#30ecc5 | void Update() {}
+
+### get_outline {"path":"Assets","include_fields":true}
+[NOTE:PREPROCESSOR inactive_branches=1 files=1]
+# Assets/A.cs (file_hash=73b7b0f4)
+L2-L5 | T:A#0d9838 | public class A
+  L4-L4 | M:A.M()#09dc3a | public void M()
+# Assets/B.cs (file_hash=8f71a08c)
+L1-L7 | T:B#b0529c | public class B
+  L3-L6 | M:B.N()#2e4ea0 | void N()
+# Assets/Engine/Engine.cs (file_hash=720505e7)
+L3-L3 | T:UnityEngine.Object#1f6400 | public class Object
+L4-L4 | T:UnityEngine.MonoBehaviour#6cd32c | public class MonoBehaviour : Object
+L5-L5 | T:UnityEngine.ScriptableObject#a43db3 | public class ScriptableObject : Object
+L6-L6 | T:UnityEngine.SerializeField#86ee98 | public sealed class SerializeField : System.Attribute
+# Assets/Player.cs (file_hash=91a7e401)
+L3-L3 | T:IThing#643595 | public interface IThing
+  L3-L3 | M:IThing.Do()#8664f4 | void Do()
+L5-L8 | T:Thing#02fcce | public class Thing : IThing
+  L7-L7 | M:Thing.Do()#d9485a | public void Do()
+L10-L33 | T:Player#3a8ab3 | public class Player : MonoBehaviour
+  L12-L12 | F:Player.hp#58ba94 | [SerializeField] int hp
+  L13-L13 | F:Player.thing#136d43 | IThing thing
+  L14-L14 | F:Player.speed#7477e6 | public float speed
+  L15-L15 | F:Player.cache#7427c6 | public int cache
+  L17-L25 | M:Player.Update()#3c45b8 | void Update()
+  L28-L28 | M:Player.EditorOnly()#0b64fe | void EditorOnly() [#if UNITY_EDITOR]
+# Assets/Settings.cs (file_hash=3b291d58)
+L3-L7 | T:Stats#10bc76 | public class Stats
+  L6-L6 | F:Stats.level#676d05 | public int level
+L9-L12 | T:Config#ac5d93 | public class Config : ScriptableObject
+  L11-L11 | M:Config.OnEnable()#5fa89b | void OnEnable()
+L14-L18 | T:Plain#3638ad | public class Plain
+  L16-L16 | F:Plain.value#97fdd8 | public int value
+  L17-L17 | M:Plain.Update()#30ecc5 | void Update()
+
+### get_outline {"path":"Packages"}
+# Packages/com.example.x/X.cs (file_hash=fd7c27ed)
+L1-L1 | T:FromPackage#524e07 | public class FromPackage
+  L1-L1 | M:FromPackage.Do()#d9485a | public void Do()
+
+### search_symbols {"query":"Do"}
+Assets/Player.cs:3 | M:IThing.Do()#8664f4 | void Do()
+Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do()
+Packages/com.example.x/X.cs:1 | M:FromPackage.Do()#d9485a | public void Do()
+Library/PackageCache/com.example.y@1.0.0/Y.cs:1 | M:FromCache.Do()#d9485a | public void Do()
+
+### search_symbols {"query":"Only"}
+Assets/Player.cs:28 | M:Player.EditorOnly()#0b64fe | void EditorOnly() [#if UNITY_EDITOR]
+
+### search_pattern {"pattern":"Do\\(\\)"}
+Assets/Player.cs:3 | M:IThing.Do()#8664f4 | public interface IThing { void Do(); }
+Assets/Player.cs:7 | M:Thing.Do()#d9485a | public void Do() {}
+Assets/Player.cs:20 | M:Player.Update()#3c45b8 | thing.Do();
+Assets/Player.cs:23 | M:Player.Update()#3c45b8 | new Thing().Do();
+Packages/com.example.x/X.cs:1 | M:FromPackage.Do()#d9485a | public class FromPackage { public void Do() {} }
+Library/PackageCache/com.example.y@1.0.0/Y.cs:1 | M:FromCache.Do()#d9485a | public class FromCache { public void Do() {} }
+
+### search_pattern {"pattern":"NoSuchText"}
+[NOTE:NO_MATCHES note="nothing matched; try a shorter query or another path_glob"]
+
