@@ -117,8 +117,14 @@ Rust は `.sln`、`.slnx`、`.slnf` の中のプロジェクトのパスを読�
 
 - ルートの外の文書(`../Shared/Shared.csproj` など)への参照は、今は黙って捨てています。.NET では捨てた件数を数え、`[WARN:OUTSIDE_ROOT count=N]` で知らせます。
 - `obj/` の下の生成ファイル(`GlobalUsings.g.cs`、`*.g.cs`)の中の参照は、結果から外し、外した件数を `[NOTE:GENERATED_EXCLUDED count=N]` で知らせます(構文の層と同じく、生成物は検索しない)。
-- ソースジェネレーターの出力の中の参照、XAML や Razor からの参照は返りません。プロジェクトにソースジェネレーター、`.xaml`、`.razor`、`.cshtml` があるときは、
+  `obj/` の下かは、ルートからのパスのどこかに `obj` という名前のフォルダがあるかで決めます(構文の層の除外と同じ規則)。
+- 件数は、ワーカーが `findReferences` の結果の `outsideRoot` と `generatedExcluded` に入れます(B2)。同じ位置は 1 つに数えます(ターゲットが複数でも 1 回)。
+  `outsideRoot` は Unity でも数えますが、見出し行を付けるのは .NET だけです(C2)。`generatedExcluded` は .NET だけで、Unity では外さず 0 のままです。
+- ソースジェネレーターの出力の中の参照、XAML や Razor からの参照は返りません。ソースジェネレーターの出力はプロジェクトのドキュメントではないので、ルートの外の件数にも数えません。
+  プロジェクトにソースジェネレーターの出力、`.xaml`、`.razor`、`.cshtml` があるときは、
   `find_references` の結果に `[NOTE:NOT_SEARCHED kinds=...]` を付けて知らせます(`docs/tools.md` に足す)。
+  .NET の SDK はどのプロジェクトにも標準のソースジェネレーター(正規表現、JSON など)を入れるので、「ジェネレーターがある」ではなく「出力がある」で決めます。
+  ファイルを探すのは、読み込んだときに csproj のフォルダの下の .cs を調べるのと同じ時に行います(B3)。
 - Unity の、ルートの外のローカルパッケージ(`file:../`)への参照を黙って捨てる動きは、CLAUDE.md の「不完全な結果は見出し行で知らせる」に反します。
   .NET の `[WARN:OUTSIDE_ROOT]` を Unity にも付けると Unity の出力が変わるので、付けるかは利用者の判断を待ちます(「決めていないこと」)。それまでは今のままです。
 
@@ -247,8 +253,8 @@ Unity は CI で動かないので、Unity の実規模の比較は開発者の 
 | :--- | :--- |
 | A | 計画(この文書)。Unity の出力が見出し行まで変わらないことを確かめるテスト |
 | B1 | ワーカー: `kind` と入口の受け取り、`MSBuildWorkspace` での読み込み、SDK がない・restore していないときの知らせ、文字コード。fixture と xUnit。CI の `setup-dotnet` |
-| B2 | ワーカー: 複数ターゲット向けの `ReferenceFinder`、ルートの外と生成ファイルの扱い。Unity の実規模での比較 |
-| B3 | ワーカー: 検索を止めない読み直し、ファイルの追加と削除、`projects` 通知 |
+| B2 | ワーカー: 複数ターゲット向けの `ReferenceFinder`、ルートの外と生成ファイルの扱い(`outsideRoot`、`generatedExcluded`)。Unity の実規模での比較 |
+| B3 | ワーカー: 検索を止めない読み直し、ファイルの追加と削除、`projects` 通知、`[NOTE:NOT_SEARCHED]` のための調べ(ソースジェネレーターの出力、`.xaml`、`.razor`、`.cshtml`) |
 | C1 | Rust: 種類の判定、入口、除外の名前、検索するフォルダと並び順、書き込める場所、`--no-semantic`、`#if` のシンボルの推測と `[WARN:SYMBOLS_GUESSED]`。**この PR では .NET のときワーカーを起動しない**(第1層だけで正しく動く状態にする) |
 | C2 | Rust: `initialize` の `kind`、監視、取りこぼしの安全網、`projects` の受け取り、世代、見出し行(`RELOADING` など)、実行されるコードの知らせ(README と getting-started の該当部分も)。**この PR で .NET のワーカーを有効にする**。E2E |
 | D | 文書: README、CLAUDE.md、`docs/getting-started.md`、`docs/tools.md` の残り。`docs/unity.md` は Unity 用のまま。.NET 向けの注意(構成、BuildHost、生成物、XAML など) |
