@@ -154,11 +154,11 @@ class Table(unittest.TestCase):
 
 class OutputAgreement(unittest.TestCase):
     def test_compares_every_recorded_answer(self):
-        a = result(cold=[row(since_start=1.0)], pass1=[row()], pass2=[row()])
-        b = result(cold=[row(since_start=1.0, sha="other")], pass1=[row()], pass2=[row()],
+        a = result(cold=[row(since_start=1.0)], pass1=[row()], pass2=[row()], types=[sym(sha="t")])
+        b = result(cold=[row(since_start=1.0, sha="other")], pass1=[row()], pass2=[row()], types=[sym(sha="t")],
                    symbols=[sym(sha="a"), sym(sha="changed")], edit_seen=waited(sha="changed"))
         self.assertEqual(compare.output_agreement(a, b), [
-            ("起動直後", 0, 1), ("起動から最初の結果", 1, 1), ("1 巡目", 1, 1), ("2 巡目", 1, 1), ("シンボル検索", 1, 2),
+            ("起動直後", 0, 1), ("起動から最初の結果", 1, 1), ("1 巡目", 1, 1), ("2 巡目", 1, 1), ("シンボル検索", 1, 2), ("クラスの検索", 1, 1),
             ("編集のあと", 0, 1), ("別のファイルの編集のあと", 1, 1), ("スクリプトの追加のあと", 1, 1),
             ("一括変更のあと", 1, 1), ("戻したあと", 1, 1),
         ])
@@ -206,7 +206,7 @@ class Fairness(unittest.TestCase):
         b["warm"][0]["pass2"][1]["chars"] = 5000
         b["warm"][0]["symbols"][1]["chars"] = 7000
         skip = compare.skipped([a, b])
-        self.assertEqual(skip, ({1}, {1}))
+        self.assertEqual(skip[:2], ({1}, {1}))
         m = compare.metrics(b, *skip)
         self.assertEqual(m["参照検索の答えの合計"][0], 10)
         self.assertEqual(m["シンボル検索の答え 1 回の中央値"][0], 100)
@@ -384,7 +384,7 @@ class Edits(unittest.TestCase):
 
     def test_failed_searches_are_left_out_of_the_answer_size(self):
         a = result(pass2=[row(err=True, got=()), row(fallback=True, got=()), row()], symbols=[sym(t=None), sym()])
-        self.assertEqual(compare.skipped([a]), ({0, 1}, {0}))
+        self.assertEqual(compare.skipped([a])[:2], ({0, 1}, {0}))
 
     def test_table_prints_for_a_csharp_mcp_baseline(self):
         import contextlib, io, json, tempfile
@@ -613,6 +613,261 @@ class WaitFor(unittest.TestCase):
         w = run.wait_for(lambda: row(got=(), err=True), ["a.cs", 1], False, limit=0, pause=0)
         self.assertIsNone(w["seen"])
         self.assertFalse(w["fallback"])
+
+
+SOURCE = b"class A\n{\n    [Test]\n    void F()\n    {\n    }\n}\n"
+MEMBER = "    [Test]\n    void F()\n    {\n    }"
+
+
+class FakeTool:
+    """ツールの代わり。読む呼び出しには決まった答えを返し、書く呼び出しではファイルを本当に書き換える"""
+
+    def __init__(self, root, crlf=False, fail=False):
+        self.root, self.crlf, self.fail, self.calls = root, crlf, fail, []
+
+    def call(self, tool, **args):
+        self.calls.append((tool, args))
+        if self.fail:
+            return "Error executing tool: nothing found", True, 0.1
+        if tool == "get_symbol_body":
+            return ('[NOTE:PREPROCESSOR inactive_branches=1 path="A.cs"]\n# A.cs (file_hash=1)\n'
+                    "--- M:N.A.F(ref int,int)#abc123 [L3-L6] (hash=abc123) ---\n" + MEMBER + "\n"), False, 0.1
+        if tool == "find_symbol":
+            return json.dumps([{"name_path": "N/A/F", "kind": "Method", "body": MEMBER.lstrip()}]), False, 0.1
+        path = self.root / (args.get("path") or args["relative_path"])
+        old, code = (MEMBER, args["new_code"]) if tool == "edit_symbol" else (MEMBER.lstrip(), args["body"])
+        data = path.read_bytes().replace(old.encode(), code.encode())
+        path.write_bytes(data.replace(b"\n", b"\r\n") if self.crlf else data)
+        return "OK", False, 0.1
+
+
+def rewritten(read=100, write=200, ok=True, exact=True, head=""):
+    return {"name": "F", "read": {"chars": read}, "write": {"chars": write} if ok else None, "ok": ok, "exact": exact, "head": head}
+
+
+class Rewrites(unittest.TestCase):
+    """メンバーを読んで書き換える場面と、クラスだけの検索"""
+
+    Q = {"path": "A.cs", "name": "F", "kind": "M", "np": "A/F"}
+
+    def project(self):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        root = pathlib.Path(d.name)
+        (root / "A.cs").write_bytes(SOURCE)
+        return root
+
+    def test_mark_goes_below_the_first_line_with_the_indent_of_the_next_line(self):
+        self.assertEqual(run.marked("[Test]\n    void F()\n    {\n    }"), "[Test]\n    // BenchRewrite\n    void F()\n    {\n    }")
+
+    def test_mark_goes_below_a_declaration_of_one_line(self):
+        self.assertEqual(run.marked("    void F();"), "    void F();\n    // BenchRewrite")
+
+    def test_mark_keeps_the_line_ending_of_the_declaration(self):
+        self.assertEqual(run.marked("void F()\r\n  {\r\n  }"), "void F()\r\n  // BenchRewrite\r\n  {\r\n  }")
+
+    def test_csharp_mcp_declaration_comes_with_its_anchor_and_hash(self):
+        t = FakeTool(None).call("get_symbol_body")[0]
+        self.assertEqual(run.declaration("csharp-mcp", t), (MEMBER, "M:N.A.F(ref int,int)#abc123", "abc123"))
+        self.assertIsNone(run.declaration("csharp-mcp", "no anchor resolved. F: ambiguous"))
+
+    def test_serena_declaration_is_the_body_of_the_only_match(self):
+        self.assertEqual(run.declaration("serena", '[{"name_path": "A/F", "body": "void F();"}]'), ("void F();", None, None))
+        self.assertIsNone(run.declaration("serena", '[{"body": "void F();"}, {"body": "void F(int x);"}]'))
+        self.assertIsNone(run.declaration("serena", "[]"))
+        self.assertIsNone(run.declaration("serena", "Error executing tool: x"))
+
+    def test_edit_that_adds_only_the_mark_is_exact(self):
+        self.assertEqual(run.edit_check(b"a\nb\n", b"a\n  // BenchRewrite\nb\n"), (True, True))
+        self.assertEqual(run.edit_check(b"a\r\nb\r\n", b"a\r\n// BenchRewrite\r\nb\r\n"), (True, True))
+
+    def test_edit_that_also_changes_line_endings_is_applied_but_not_exact(self):
+        self.assertEqual(run.edit_check(b"a\nb\n", b"a\r\n// BenchRewrite\r\nb\r\n"), (True, False))
+        self.assertEqual(run.edit_check(b"a\r\nb\r\n", b"a\r\n// BenchRewrite\nb\r\n"), (True, False))
+
+    def test_edit_that_changes_another_line_or_adds_no_mark_is_not_applied(self):
+        self.assertEqual(run.edit_check(b"a\nb\n", b"a\n// BenchRewrite\nB\n"), (False, False))
+        self.assertEqual(run.edit_check(b"a\nb\n", b"a\nb\n"), (False, False))
+        self.assertEqual(run.edit_check(b"a\nb\n", b"a\n// BenchRewrite\n// BenchRewrite\nb\n"), (False, False))
+
+    def test_csharp_mcp_reads_the_member_then_replaces_it_and_the_file_is_put_back(self):
+        root = self.project()
+        m = FakeTool(root)
+        r = run.rewrite("csharp-mcp", m, self.Q, root)
+        self.assertEqual(m.calls, [
+            ("get_symbol_body", {"path": "A.cs", "anchors": ["F"]}),
+            ("edit_symbol", {"path": "A.cs", "action": "replace_member", "anchor": "M:N.A.F(ref int,int)#abc123", "expected_hash": "abc123",
+                             "new_code": "    [Test]\n    // BenchRewrite\n    void F()\n    {\n    }"})])
+        self.assertEqual((r["ok"], r["exact"], r["name"]), (True, True, "F"))
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+
+    def test_call_and_answer_are_both_kept_as_what_the_ai_writes_and_reads(self):
+        root = self.project()
+        r = run.rewrite("csharp-mcp", FakeTool(root), self.Q, root)
+        self.assertEqual(r["read"]["text"], '{"path": "A.cs", "anchors": ["F"]}\n' + FakeTool(None).call("get_symbol_body")[0])
+        self.assertEqual(r["read"]["chars"], len(r["read"]["text"]))
+        self.assertTrue(r["write"]["text"].endswith("\nOK"))
+        self.assertIn("// BenchRewrite", r["write"]["text"])
+
+    def test_serena_reads_the_body_then_replaces_it(self):
+        root = self.project()
+        m = FakeTool(root, crlf=True)
+        r = run.rewrite("serena", m, self.Q, root)
+        self.assertEqual(m.calls, [
+            ("find_symbol", {"name_path_pattern": "A/F", "relative_path": "A.cs", "include_body": True}),
+            ("replace_symbol_body", {"name_path": "A/F", "relative_path": "A.cs", "body": "[Test]\n    // BenchRewrite\n    void F()\n    {\n    }"})])
+        self.assertEqual((r["ok"], r["exact"]), (True, False))  # 改行が変わった
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+
+    def test_member_that_cannot_be_read_is_not_written(self):
+        root = self.project()
+        m = FakeTool(root, fail=True)
+        r = run.rewrite("serena", m, self.Q, root)
+        self.assertEqual(len(m.calls), 1)
+        self.assertEqual((r["ok"], r["exact"], r["write"]), (False, False, None))
+        self.assertEqual(r["head"], "Error executing tool: nothing found")
+
+    def test_rewritten_members_are_the_methods_without_overloads(self):
+        qs = [{"kind": "T", "np": "N/A"}, {"kind": "M", "np": "A/F"}, {"kind": "M", "np": "A/G[1]"}, {"kind": "P", "np": "A/P"}]
+        self.assertEqual(run.rewrite_targets(qs), [{"kind": "M", "np": "A/F"}])
+
+    def test_class_search_asks_for_types_only(self):
+        for tool, want in (("csharp-mcp", ("search_symbols", {"query": "A", "limit": 200, "kind": "type"})),
+                           ("serena", ("find_symbol", {"name_path_pattern": "A", "substring_matching": True, "include_kinds": [5, 10, 11, 23]}))):
+            m = FakeTool(None, fail=True)
+            run.symbol_search(tool, m, "A", types=True)
+            self.assertEqual(m.calls, [want])
+            m = FakeTool(None, fail=True)
+            run.symbol_search(tool, m, "A")
+            self.assertNotIn("kind", m.calls[0][1])
+            self.assertNotIn("include_kinds", m.calls[0][1])
+
+    def test_mark_left_by_a_stopped_run_is_found(self):
+        root = self.project()
+        self.assertEqual(run.leftovers(root, [], ["A.cs"]), [])
+        (root / "A.cs").write_bytes(SOURCE.replace(b"    void F()", b"    // BenchRewrite\n    void F()"))
+        self.assertEqual(run.leftovers(root, [], ["A.cs"]), ["A.cs"])
+
+    def test_tokens_are_counted_for_class_searches_and_for_reading_and_writing(self):
+        r = result(types=[dict(sym(), text="abc")], rewrites=[dict(rewritten(), read={"chars": 2, "text": "ab"}, write={"chars": 5, "text": "abcde"}),
+                                                              dict(rewritten(ok=False), read={"chars": 1, "text": "a"})])
+        fake_count.calls = 0
+        run.add_tokens(r, fake_count)
+        w = r["warm"][0]
+        self.assertEqual(w["types"][0]["tokens"], 3)
+        self.assertEqual([(x["read"]["tokens"], x["write"] and x["write"]["tokens"]) for x in w["rewrites"]], [(2, 5), (1, None)])
+        m = compare.metrics(r, frozenset(), frozenset(), frozenset(), {1})
+        self.assertEqual(m["クラスの検索の答え 1 回の中央値(トークン)"], (3, "トークン"))
+        self.assertEqual(m["メンバーを読む 1 回の中央値(トークン)"], (2, "トークン"))
+        self.assertEqual(m["メンバーを書き換える 1 回の中央値(トークン)"], (5, "トークン"))
+
+    def test_table_shows_the_size_of_class_searches_and_rewrites(self):
+        r = result(types=[sym(chars=300), sym(chars=500)], rewrites=[rewritten(100, 200), rewritten(300, 400)])
+        m = compare.metrics(r)
+        self.assertEqual(m["クラスの検索の答え 1 回の中央値"], (400, "文字"))
+        self.assertEqual(m["メンバーを読む 1 回の中央値"], (200, "文字"))
+        self.assertEqual(m["メンバーを書き換える 1 回の中央値"], (300, "文字"))
+        self.assertIsNone(m["クラスの検索の答え 1 回の中央値(トークン)"][0])  # 数えていない
+        self.assertIsNone(m["メンバーを読む 1 回の中央値(トークン)"][0])
+
+    def test_failed_rewrites_and_truncated_class_searches_are_left_out_for_every_tool(self):
+        a = result(types=[sym(), sym(more=True)], rewrites=[rewritten(), rewritten(ok=False)])
+        b = result(types=[sym(chars=300), sym(chars=9000)], rewrites=[rewritten(100, 200), rewritten(7000, 8000)])
+        skip = compare.skipped([a, b])
+        self.assertEqual(skip[2:], ({1}, {1}))
+        m = compare.metrics(b, *skip)
+        self.assertEqual((m["クラスの検索の答え 1 回の中央値"][0], m["メンバーを読む 1 回の中央値"][0], m["メンバーを書き換える 1 回の中央値"][0]), (300, 100, 200))
+
+    def test_counts_rewrites_that_failed_or_changed_other_lines(self):
+        r = result(types=[sym(), sym(more=True)], rewrites=[rewritten(), rewritten(exact=False), rewritten(ok=False, exact=False)])
+        c = compare.counts(r)
+        self.assertEqual(c["クラスの検索の省略・エラー"], "1 / 0 (of 2)")
+        self.assertEqual(c["書き換えの失敗"], "1 (of 3)")
+        self.assertEqual(c["書き換えで、足した行のほかも変わった"], "1 (of 3)")
+
+    def test_failed_class_search_is_counted_as_an_error(self):
+        r = result(types=[sym(), sym(t=None), sym(more=True)])
+        self.assertEqual(compare.counts(r)["クラスの検索の省略・エラー"], "1 / 1 (of 3)")
+
+    def test_file_is_put_back_when_the_write_is_interrupted(self):
+        root = self.project()
+
+        class Interrupted(FakeTool):
+            def call(self, tool, **args):
+                r = super().call(tool, **args)
+                if tool == "edit_symbol":
+                    raise KeyboardInterrupt
+                return r
+
+        with self.assertRaises(KeyboardInterrupt):
+            run.rewrite("csharp-mcp", Interrupted(root), self.Q, root)
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+
+    def test_write_that_lands_after_its_time_limit_is_undone_and_counted_as_a_failure(self):
+        # 時間切れのあともサーバーは書き込みを続ける。終了を待ってから、もう一度元に戻す
+        root = self.project()
+
+        class Late(FakeTool):
+            def call(self, tool, **args):
+                if tool == "edit_symbol":
+                    self.late = lambda: super(Late, self).call(tool, **args)
+                    return "(no answer in 120s)", True, 120.0
+                return super().call(tool, **args)
+
+            def close(self):
+                self.late()
+
+        out = run.scenario_rewrite("csharp-mcp", None, [self.Q], root, start=lambda *a: Late(root))
+        self.assertEqual((root / "A.cs").read_bytes(), SOURCE)
+        self.assertEqual([(x["ok"], x["exact"]) for x in out], [(False, False)])
+
+    def test_rewrites_that_worked_stay_ok_after_the_session(self):
+        root = self.project()
+
+        class Closing(FakeTool):
+            def close(self):
+                pass
+
+        out = run.scenario_rewrite("csharp-mcp", None, [self.Q], root, start=lambda *a: Closing(root))
+        self.assertEqual([(x["ok"], x["exact"]) for x in out], [(True, True)])
+
+    def test_kept_counts_use_the_longest_list_when_the_baseline_was_measured_before_these_scenes(self):
+        import contextlib, io, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for label, extra in (("serena", {}), ("main", {"types": [sym(), sym(more=True)], "rewrites": [rewritten()]})):
+                r = result(label=label, cold=[row(since_start=1.0)], pass1=[row()], pass2=[row()], **extra)
+                r["meta"].update(os="W", machine="x", cores=8, dotnet="10", project_cs=1, csproj=1, symbols=1, tool_version="v", date="d")
+                paths.append(str(pathlib.Path(d) / f"{label}.json"))
+                pathlib.Path(paths[-1]).write_text(json.dumps(r), "utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                compare.main(paths)
+        self.assertIn("クラスの検索 1 / 2 個、書き換え 1 / 1 個", out.getvalue())
+
+    def test_output_agreement_leaves_out_class_searches_when_one_result_has_none(self):
+        a, b = result(types=[sym(sha="1")]), result()
+        self.assertNotIn("クラスの検索", [name for name, _, _ in compare.output_agreement(a, b)])
+
+    def test_results_measured_before_these_scenes_show_blanks(self):
+        r = result()
+        self.assertEqual(compare.fmt(compare.metrics(r)["メンバーを読む 1 回の中央値"][0], "文字"), "—")
+        self.assertEqual(compare.counts(r)["書き換えの失敗"], "0 (of 0)")
+        self.assertEqual(compare.skipped([r])[2:], (set(), set()))
+
+    def test_class_searches_are_compared_by_file(self):
+        a = result(types=[sym(files=("a.cs",)), sym(files=("a.cs", "b.cs"), name="Other")])
+        b = result(types=[sym(files=("a.cs",)), sym(files=("a.cs",), name="Other")])
+        self.assertEqual(compare.symbol_agreement(a, b, "types"), (1, 0, 2, [("Other", ["b.cs"], [])]))
+
+    def test_errors_of_rewrites_are_listed(self):
+        r = result(rewrites=[rewritten(ok=False, head="Error executing tool: x\nmore")])
+        self.assertEqual(compare.errors(r), ["Error executing tool: x"])
+
+    def test_output_agreement_covers_class_searches(self):
+        a, b = result(types=[sym(sha="1"), sym(sha="2")]), result(types=[sym(sha="1"), sym(sha="3")])
+        self.assertIn(("クラスの検索", 1, 2), compare.output_agreement(a, b))
 
 
 if __name__ == "__main__":
