@@ -612,9 +612,15 @@ public sealed class WorkspaceHost
                         }
                         // 中身が同じなら入れ替えない。csproj の読み直しのあとに届く変更通知(一括変更、ブランチの切り替え)は、
                         // 読み直しがもう反映している。入れ替えると、そのプロジェクトとそれを参照するプロジェクトをコンパイルし直す
-                        solution = exists
-                            ? existing.Aggregate(solution, (s, id) => SameText(s.GetDocument(id)!, Text()) ? s : s.WithDocumentText(id, Text()))
-                            : solution.RemoveDocuments([.. existing]);
+                        if (exists)
+                        {
+                            var text = Text();
+                            solution = existing.Aggregate(solution, (s, id) => SameText(s.GetDocument(id)!, text, state.Dotnet) ? s : s.WithDocumentText(id, text));
+                        }
+                        else
+                        {
+                            solution = solution.RemoveDocuments([.. existing]);
+                        }
                     }
                     else if (exists && state.Dotnet && _removedDotnetFiles.TryGetValue(full, out var projects))
                     {
@@ -683,10 +689,25 @@ public sealed class WorkspaceHost
     static List<DocumentId> DocumentIds(Solution solution, string fullPath) =>
         [.. solution.GetDocumentIdsWithFilePath(fullPath).Where(id => solution.GetDocument(id) is not null)];
 
-    /// <summary>本文も文字コードも同じか。文字コードは、バイト位置を行と列に直すのに使う(<see cref="PositionOfByteOffsetAsync"/>)。</summary>
-    static bool SameText(Document document, SourceText text)
+    /// <summary>
+    /// 読み込み済みの本文と、本文も文字コードも同じか。文字コードは、バイト位置を行と列に直すのに使う(<see cref="PositionOfByteOffsetAsync"/>)。
+    /// </summary>
+    /// <param name="lazy">
+    /// 本文を最初に使うときにディスクから読む(.NET)。まだ読んでいないドキュメントは、比べない。比べるために読むと、
+    /// 変更の数だけディスクを 1 つずつ読むことになる。守るコンパイル結果もまだない。
+    /// Unity は読み込みのときにすべての本文を読んであるので、いつでも比べる。
+    /// </param>
+    static bool SameText(Document document, SourceText text, bool lazy)
     {
-        var current = document.GetTextAsync().GetAwaiter().GetResult();
+        SourceText? current;
+        if (!lazy)
+        {
+            current = document.GetTextAsync().GetAwaiter().GetResult();
+        }
+        else if (!document.TryGetText(out current))
+        {
+            return false;
+        }
         return Equals(current.Encoding, text.Encoding) && current.ContentEquals(text);
     }
 
@@ -716,7 +737,7 @@ public sealed class WorkspaceHost
                     expanded = [];
                 }
             }
-            else if (!File.Exists(full) && FindDocuments(solution, full).Any() is false)
+            else if (!File.Exists(full) && DocumentIds(solution, full).Count == 0)
             {
                 var prefix = full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 expanded = solution.Projects
