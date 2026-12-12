@@ -326,16 +326,60 @@ public class DotnetWorkspaceFailureTests
         using var p = DotnetProbe.Create();
         var host = new WorkspaceHost();
         host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        // 本文は最初に使うときにディスクから読まれる。先に読ませて、BOM のない文字コードで持たせておく
+        foreach (var d in BaseDocuments(host))
+        {
+            Assert.Empty((await d.GetTextAsync()).Encoding!.GetPreamble());
+        }
         var text = File.ReadAllText(p.Full("Lib/Base.cs"));
         File.WriteAllText(p.Full("Lib/Base.cs"), text, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
         host.FilesChanged(["Lib/Base.cs"]);
 
-        var documents = host.Solution!.Projects.SelectMany(x => x.Documents).Where(d => d.Name == "Base.cs").ToList();
-        Assert.Equal(2, documents.Count);
-        foreach (var d in documents)
+        Assert.Equal(2, BaseDocuments(host).Count);
+        foreach (var d in BaseDocuments(host))
         {
             Assert.Equal(3, (await d.GetTextAsync()).Encoding!.GetPreamble().Length);
+        }
+    }
+
+    static List<Document> BaseDocuments(WorkspaceHost host) =>
+        [.. host.Solution!.Projects.SelectMany(x => x.Documents).Where(d => d.Name == "Base.cs")]; // net8.0 と net10.0
+
+    [Fact]
+    public async Task ReadFileThatDidNotChangeIsNotReadIntoTheSolutionAgain()
+    {
+        using var p = DotnetProbe.Create();
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        foreach (var d in BaseDocuments(host))
+        {
+            await d.GetTextAsync();
+        }
+        var before = host.Solution;
+
+        host.FilesChanged(["Lib/Base.cs"]);
+
+        Assert.Same(before, host.Solution);
+    }
+
+    [Fact]
+    public async Task ChangeOfAFileThatIsNotSourceDoesNotLoseTheOtherChanges()
+    {
+        // .editorconfig もソリューションの中ではパスを持つ(ソースのドキュメントではない)
+        using var p = DotnetProbe.Create();
+        p.Write(".editorconfig", "root = true\n");
+        var host = new WorkspaceHost();
+        host.LoadDotnet(p.Root, [DotnetProbe.Slnx]);
+        Assert.NotEmpty(host.Solution!.GetDocumentIdsWithFilePath(p.Full(".editorconfig")));
+        p.Write(".editorconfig", "root = true\n# edited\n");
+        p.Write("Lib/Base.cs", "namespace Lib;\n\npublic class Base { public virtual void Walk() { } }\n");
+
+        host.FilesChanged([".editorconfig", "Lib/Base.cs"]);
+
+        foreach (var d in BaseDocuments(host))
+        {
+            Assert.Contains("Walk", (await d.GetTextAsync()).ToString(), StringComparison.Ordinal);
         }
     }
 
