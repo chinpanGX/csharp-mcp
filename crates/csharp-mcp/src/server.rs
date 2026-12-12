@@ -73,8 +73,9 @@ pub struct EditParams {
     pub action: String,
     /// Anchor of the target member from get_outline / search_symbols (not needed for add_usings).
     pub anchor: Option<String>,
-    /// Optimistic lock: the 6-hex hash at the end of the anchor (for add_usings, the file_hash from get_outline).
-    pub expected_hash: String,
+    /// Optimistic lock: the 6-hex hash at the end of the anchor; may be left out when the anchor ends with #hash.
+    /// For add_usings, the file_hash from get_outline (required).
+    pub expected_hash: Option<String>,
     /// Code to insert or replace with. For replace_body, the statements without braces (or a full { } block).
     /// For add_usings, namespaces separated by newlines or commas. Not needed for delete_member.
     pub new_code: Option<String>,

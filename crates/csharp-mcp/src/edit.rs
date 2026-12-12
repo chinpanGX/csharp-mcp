@@ -61,7 +61,8 @@ pub struct EditRequest {
     pub path: String,
     pub action: EditAction,
     pub anchor: Option<String>,
-    pub expected_hash: String,
+    /// 省くと、アンカーの末尾の `#hash` を使う。
+    pub expected_hash: Option<String>,
     pub new_code: Option<String>,
 }
 
@@ -130,11 +131,27 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     let defines = ctx.workspace().defines_for(&real);
     let code_lf = code.map(normalize_code).unwrap_or_default();
 
+    let expected = match req.expected_hash.as_deref() {
+        Some(h) => h,
+        None if action != EditAction::AddUsings => req
+            .anchor
+            .as_deref()
+            .and_then(|a| a.trim().rsplit_once('#'))
+            .map(|(_, h)| h)
+            .ok_or("expected_hash is required unless the anchor ends with its #hash")?,
+        None => {
+            return Err(
+                "expected_hash (the file_hash from get_outline) is required for add_usings".into(),
+            );
+        }
+    };
+    // 書き換えた宣言の名前と引数が変わらなければ、新しいハッシュだけを返す(アンカーは AI が知っている)。
+    let mut target_key = None;
     let change = if action == EditAction::AddUsings {
-        if req.expected_hash != f.file_hash {
+        if expected != f.file_hash {
             return Err(format!(
                 "conflict: {} changed (expected file_hash {}, current {}). Re-read the file and retry",
-                parsed.display, req.expected_hash, f.file_hash
+                parsed.display, expected, f.file_hash
             ));
         }
         add_usings(text, &f.usings, &code_lf, nl, &defines)
@@ -156,10 +173,10 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
             }
         };
         let s = &f.symbols[index];
-        if s.hash != req.expected_hash {
+        if s.hash != expected {
             return Err(format!(
                 "conflict: the declaration changed (expected hash {}, current {}); current anchor is {}. Re-read it with get_symbol_body and retry",
-                req.expected_hash,
+                expected,
                 s.hash,
                 s.anchor()
             ));
@@ -195,6 +212,9 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
             ));
         }
 
+        if matches!(action, EditAction::ReplaceBody | EditAction::ReplaceMember) {
+            target_key = Some(s.anchor_key());
+        }
         let ind = Indent::of(text, s.byte_range.start);
         let member_wrap = if s.depth == 0 {
             Wrap::TopLevel
@@ -275,12 +295,7 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     }
 
     let after = ctx.parse_file(&real)?;
-    let mut cols = vec![
-        "OK".to_string(),
-        "edit_symbol".to_string(),
-        format!("action={}", action.name()),
-        escape(&after.display),
-    ];
+    let mut cols = vec!["OK".to_string()];
     let focus = change.focus.and_then(|pos| {
         let end = pos + change.text.len().max(1);
         after
@@ -289,8 +304,12 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
             .iter()
             .find(|s| s.byte_range.start >= pos && s.byte_range.start < end)
     });
-    if let Some(s) = focus {
-        cols.push(format!("new_anchor={}", escape(&s.anchor())));
+    match focus {
+        Some(s) if target_key.as_ref() == Some(&s.anchor_key()) => {
+            cols.push(format!("hash={}", s.hash));
+        }
+        Some(s) => cols.push(format!("new_anchor={}", escape(&s.anchor()))),
+        None => {}
     }
     cols.extend(change.extra);
     cols.push(format!("file_hash={}", after.symbols.file_hash));
@@ -968,7 +987,7 @@ namespace Game
             path: "Assets/Player.cs".into(),
             action,
             anchor,
-            expected_hash: hash,
+            expected_hash: Some(hash),
             new_code: code.map(str::to_string),
         }
     }
@@ -1018,10 +1037,14 @@ namespace Game
             )),
             "{text}"
         );
-        assert!(out.starts_with("OK | edit_symbol | action=replace_body | Assets/Player.cs | new_anchor=M:Game.Player.Move(int)#"), "{out}");
+        // 宣言の名前と引数が変わらないので、新しいハッシュだけを返す(アンカーは AI が知っている)
+        let (_, new_hash) = sym(&ctx, "Assets/Player.cs", "Move");
+        assert!(
+            out.starts_with(&format!("OK | hash={new_hash} | ")),
+            "{out}"
+        );
+        assert!(!out.contains("new_anchor"), "{out}");
         assert!(out.contains(" | lines=L10-L14"), "{out}");
-        let (new_anchor, _) = sym(&ctx, "Assets/Player.cs", "Move");
-        assert!(out.contains(&new_anchor), "{out}");
         assert!(
             out.contains(&format!(
                 "file_hash={}",
@@ -1029,6 +1052,46 @@ namespace Game
             )),
             "{out}"
         );
+    }
+
+    #[test]
+    fn expected_hash_can_be_left_out_when_the_anchor_ends_with_it() {
+        let (d, ctx) = setup(&[("Assets/Player.cs", PLAYER)], false);
+        let (anchor, _) = sym(&ctx, "Assets/Player.cs", "Move");
+        let mut r = req(
+            EditAction::ReplaceBody,
+            Some(anchor.clone()),
+            String::new(),
+            Some("Debug.Log(1);"),
+        );
+        r.expected_hash = None;
+        edit_symbol(&ctx, &r).unwrap();
+        assert!(read(&d, "Assets/Player.cs").contains("Debug.Log(1);"));
+
+        // 古いアンカーのハッシュは楽観ロックに使う(書き換えたので、もう古い)
+        let before = read(&d, "Assets/Player.cs");
+        let mut r = req(
+            EditAction::ReplaceBody,
+            Some(anchor),
+            String::new(),
+            Some("Debug.Log(2);"),
+        );
+        r.expected_hash = None;
+        let err = edit_symbol(&ctx, &r).unwrap_err();
+        assert!(err.starts_with("conflict:"), "{err}");
+        assert_eq!(read(&d, "Assets/Player.cs"), before);
+
+        // ハッシュのない名前では省けない
+        let mut r = req(
+            EditAction::ReplaceBody,
+            Some("Move".into()),
+            String::new(),
+            Some("Debug.Log(3);"),
+        );
+        r.expected_hash = None;
+        let err = edit_symbol(&ctx, &r).unwrap_err();
+        assert!(err.contains("expected_hash"), "{err}");
+        assert_eq!(read(&d, "Assets/Player.cs"), before);
     }
 
     #[test]
@@ -1117,7 +1180,9 @@ namespace Game
         let (d, ctx) = setup(&[("Assets/Player.cs", PLAYER)], false);
         let out = edit(&ctx, EditAction::DeleteMember, "speed", None).unwrap();
         assert!(
-            out.starts_with("OK | edit_symbol | action=delete_member | Assets/Player.cs | "),
+            out.starts_with("OK | ")
+                && !out.contains("edit_symbol")
+                && !out.contains("Assets/Player.cs"),
             "{out}"
         );
         assert!(!out.contains("new_anchor"), "{out}");
@@ -1506,7 +1571,11 @@ namespace Game
             read(&d, "Assets/Player.cs"),
             "class A\n{\n    /// <summary>New.</summary>\n    [Obsolete]\n    void F() { }\n}\n"
         );
-        assert!(out.contains("new_anchor=M:A.F()#"), "{out}");
+        let (_, new_hash) = sym(&ctx, "Assets/Player.cs", "F");
+        assert!(
+            out.starts_with(&format!("OK | hash={new_hash} | ")),
+            "{out}"
+        );
     }
 
     #[test]

@@ -142,8 +142,8 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 | :--- | :--- | :--- |
 | `path` | ○ | 書き換える .cs ファイル |
 | `action` | ○ | 下の表のどれか |
-| `anchor` | `add_usings` 以外 | 対象のアンカー |
-| `expected_hash` | ○ | 楽観ロック。アンカー末尾の 6 桁（`add_usings` では `get_outline` の `file_hash`） |
+| `anchor` | `add_usings` 以外 | 対象のアンカー。ファイル内で一意なら単純名（`Move`）や修飾名（`Player.Move`）でも構いません |
+| `expected_hash` | `add_usings` と、末尾に `#hash` のないアンカーのとき | 楽観ロック。アンカー末尾の 6 桁（`add_usings` では `get_outline` の `file_hash`）。省くと、アンカーの末尾の `#hash` を使います |
 | `new_code` | `delete_member` 以外 | 新しいコード |
 
 | action | 内容 |
@@ -158,8 +158,13 @@ L10-L120 | T:Game.PlayerController#81b20e | [RequireComponent(typeof(Rigidbody))
 成功すると 1 行を返します。
 
 ```text
-OK | edit_symbol | action=replace_member | Assets/Scripts/Player/PlayerController.cs | new_anchor=M:Game.PlayerController.Move(Vector2,float)#f28c90 | file_hash=77a1bc04 | lines=L45-L71
+OK | hash=f28c90 | file_hash=77a1bc04 | lines=L45-L71
 ```
+
+- `hash` は、書き換えたあとの宣言のハッシュです。同じ宣言を続けて書き換えるときの `expected_hash` に使います。`replace_body` と `replace_member` で、宣言の名前と引数が変わらなかったときに返します
+- 名前や引数が変わったとき（`replace_member`）と、足したメンバー（`insert_after` / `insert_before`）は、`hash` の代わりに `new_anchor=M:Game.PlayerController.Move(Vector2)#f28c90` を返します
+- `delete_member` は消した行の範囲（`removed=L45-L71`）を、`add_usings` は足した名前空間（`added=...`）を返します
+- `file_hash` は、書き換えたあとのファイルのハッシュです（`add_usings` の `expected_hash` に使う）
 
 ### 書き込みの安全策
 

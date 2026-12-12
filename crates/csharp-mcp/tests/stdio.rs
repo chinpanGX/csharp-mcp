@@ -102,18 +102,17 @@ fn initialize_list_and_call_tools() {
         "{grep}"
     );
 
-    // search_symbols の結果から anchor とハッシュを取り出して書き換える
+    // search_symbols の結果のアンカーで書き換える(末尾のハッシュが楽観ロックになるので、expected_hash は省ける)
     let anchor = text.split(" | ").nth(1).unwrap().to_string();
-    let hash = anchor.rsplit('#').next().unwrap().to_string();
     send(
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
         "name":"edit_symbol","arguments":{"path":"Assets/Hello.cs","action":"replace_body",
-        "anchor":anchor,"expected_hash":hash,"new_code":"System.Console.WriteLine(1);"}}}),
+        "anchor":anchor,"new_code":"System.Console.WriteLine(1);"}}}),
     );
     let edited = recv();
     let edited = edited["result"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        edited.starts_with("OK | edit_symbol | action=replace_body | Assets/Hello.cs | new_anchor=M:Demo.Hello.Say()#"),
+        edited.starts_with("OK | hash=") && edited.contains(" | lines=L"),
         "{edited}"
     );
     let written = std::fs::read_to_string(dir.path().join("Assets/Hello.cs")).unwrap();
