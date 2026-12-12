@@ -49,7 +49,7 @@ internal static class ReferenceFinder
         "OnBeforeTransformParentChanged", "OnDidApplyAnimationProperties",
     ];
 
-    /// <param name="dotnet">.NET のプロジェクトなら true。<c>obj/</c> の下の生成ファイルの中の位置を外す。</param>
+    /// <param name="dotnet">.NET のプロジェクトなら true。起点をすべてのターゲットで探し、<c>obj/</c> の下の生成ファイルの中の位置を外す。</param>
     public static async Task<FindReferencesResult> FindAsync(
         string root, Solution solution, string path, int line, int column, string kind, CancellationToken ct, bool dotnet = false)
     {
@@ -57,8 +57,10 @@ internal static class ReferenceFinder
         {
             throw new RpcException(RpcException.InvalidParams, $"unknown kind: {kind} (use all, implementations, calls or writes)");
         }
-        // ターゲットが複数のプロジェクトでは、同じファイルがターゲットごとのドキュメントになる
-        var documents = WorkspaceHost.FindDocuments(solution, WorkspaceHost.FullPath(root, path)).ToList();
+        // ターゲットが複数のプロジェクトでは、同じファイルがターゲットごとのドキュメントになる。
+        // Unity でも "Player projects" を有効にすると同じファイルが 2 つのプロジェクトに入るが、結果が変わるので、
+        // 実規模で比べるまでは今までどおり最初のドキュメントだけを使う
+        var documents = WorkspaceHost.FindDocuments(solution, WorkspaceHost.FullPath(root, path)).Take(dotnet ? int.MaxValue : 1).ToList();
         if (documents.Count == 0)
         {
             throw new RpcException(RpcException.RequestFailed, $"{path} is not in any loaded project");
@@ -108,7 +110,7 @@ internal static class ReferenceFinder
                 return;
             }
             // 構文の層と同じく、obj/ の下の生成物(GlobalUsings.g.cs など)は返さない。Unity では今のまま
-            if (dotnet && rel.Split('/').SkipLast(1).Contains("obj", StringComparer.OrdinalIgnoreCase))
+            if (dotnet && rel.Split('/').SkipLast(1).Contains("obj", StringComparer.Ordinal))
             {
                 generated.Add((rel, start.Line, start.Character));
                 return;

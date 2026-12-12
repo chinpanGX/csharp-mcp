@@ -82,6 +82,31 @@ public class MultiTargetReferenceTests(DotnetWorkspaceTests.Restored restored) :
     }
 
     [Fact]
+    public async Task CallThatResolvesToADifferentOverloadInEachTargetFindsBoth()
+    {
+        var host = Load(P.Root, DotnetProbe.Slnx);
+
+        // Take(1) は net10.0 では Take(long)、net8.0 では Take(int)
+        var all = await Find(host, "Lib/Overloads.cs", "Take", 3);
+        var calls = await Find(host, "Lib/Overloads.cs", "Take", 3, kind: "calls");
+
+        AssertResults(
+            [At("def", "Lib/Overloads.cs", "Take", 1), At("def", "Lib/Overloads.cs", "Take", 2), At("call", "Lib/Overloads.cs", "Take", 3)],
+            all);
+        AssertResults([At("call", "Lib/Overloads.cs", "Take", 3)], calls);
+    }
+
+    [Fact]
+    public async Task CallsFilterAlsoFindsCallsThroughTheOtherTarget()
+    {
+        var host = Load(P.Root, DotnetProbe.Slnx);
+
+        var calls = await Find(host, "Lib/Base.cs", "Run", kind: "calls");
+
+        AssertResults([At("call", "App/Derived.cs", "Run", 2)], calls);
+    }
+
+    [Fact]
     public async Task ReferencesInGeneratedFilesUnderObjAreLeftOutAndCounted()
     {
         var host = Load(P.Root, DotnetProbe.Slnx);
