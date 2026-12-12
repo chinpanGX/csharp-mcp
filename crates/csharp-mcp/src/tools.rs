@@ -15,7 +15,14 @@ pub const MAX_ANCHORS: usize = 10;
 
 pub struct Context {
     pub guard: PathGuard,
-    pub workspace: Workspace,
+    /// 差し替えられる(.NET でワーカーから `projects` が届いたとき)。`workspace()` で読む。
+    workspace: std::sync::RwLock<std::sync::Arc<Workspace>>,
+    /// 当てた `projects` の通し番号 + 1(0 はまだ当てていない)。
+    applied_projects: std::sync::atomic::AtomicU64,
+    /// `projects` を当てるのは 1 つずつ。
+    apply_lock: std::sync::Mutex<()>,
+    /// 読み込み(initialize / reload)を始めた時点の .cs。`projects` にないこれらのファイルを、外されたものとする。
+    load_sources: std::sync::Mutex<Vec<PathBuf>>,
     pub cache: FileCache,
     /// 書き込みは 1 つずつ行う（読み込みから置き換えまでを直列にする。仕様 3.3 の単一ライター）。
     pub write_lock: std::sync::Mutex<()>,
@@ -39,12 +46,54 @@ impl Context {
     pub fn new(guard: PathGuard, workspace: Workspace) -> Self {
         Self {
             guard,
-            workspace,
+            workspace: std::sync::RwLock::new(std::sync::Arc::new(workspace)),
+            applied_projects: Default::default(),
+            apply_lock: Default::default(),
+            load_sources: Default::default(),
             cache: FileCache::default(),
             write_lock: std::sync::Mutex::new(()),
             worker: None,
             recent_writes: Default::default(),
         }
+    }
+
+    /// 今の Workspace。ワーカーから新しい `projects` が届いていれば、先に当てる
+    /// (読み取りのタスクが status より先に置くので、ready を見たあとの応答には必ず反映される)。
+    pub fn workspace(&self) -> std::sync::Arc<Workspace> {
+        use std::sync::atomic::Ordering;
+        if let Some((seq, projects)) = self.worker.as_ref().and_then(|w| w.projects())
+            && self.applied_projects.load(Ordering::Acquire) != seq + 1
+        {
+            let _one = self.apply_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if self.applied_projects.load(Ordering::Acquire) != seq + 1 {
+                let current = self.read_workspace();
+                if !current.is_unity {
+                    // 読み込みの途中に作られたファイルは projects にまだないので、始めた時点の一覧で比べる
+                    let sources = self
+                        .load_sources
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let next = current.with_projects(self.guard.root(), &projects, &sources);
+                    *self.workspace.write().unwrap_or_else(|e| e.into_inner()) =
+                        std::sync::Arc::new(next);
+                }
+                self.applied_projects.store(seq + 1, Ordering::Release);
+            }
+        }
+        self.read_workspace()
+    }
+
+    /// 読み込みを始める直前に呼ぶ(ワーカーに initialize / reload を送る前)。今ある .cs を覚える。
+    pub fn mark_load_start(&self) {
+        *self.load_sources.lock().unwrap_or_else(|e| e.into_inner()) = cs_files(self.guard.root());
+    }
+
+    fn read_workspace(&self) -> std::sync::Arc<Workspace> {
+        self.workspace
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// edit_symbol が `path` に `bytes` を書いたことを覚える。
@@ -97,6 +146,8 @@ impl Encoding {
 /// 解析済みの 1 ファイル。
 pub struct Parsed {
     pub display: String,
+    /// 解析に使ったシンボルの世代(`Workspace::generation`)。
+    pub generation: u64,
     pub source: Vec<u8>,
     pub encoding: Encoding,
     pub symbols: FileSymbols,
@@ -107,7 +158,9 @@ impl Context {
         let source = std::fs::read(path)
             .map_err(|e| format!("cannot read {}: {e}", self.guard.display(path)))?;
         let encoding = Encoding::detect(&source);
-        let defines = self.workspace.defines_for(path);
+        // シンボルと世代は同じ Workspace から取る(差し替えの途中で、古いシンボルに新しい世代が付かないように)
+        let workspace = self.workspace();
+        let defines = workspace.defines_for(path);
         let mut parser = csharp_mcp_syntax::new_parser();
         // UTF-16 はそのまま解析すると意味のない結果になるので、空として扱う。
         let symbols = if encoding == Encoding::Utf16 {
@@ -116,6 +169,7 @@ impl Context {
             symbols::extract(&mut parser, &source, &defines)
         };
         Ok(Parsed {
+            generation: workspace.generation,
             encoding,
             display: self.guard.display(path),
             source,
@@ -123,17 +177,12 @@ impl Context {
         })
     }
 
-    /// .NET で、csproj から推測したシンボルで `#if` を評価したファイルがあれば知らせる（応答ごとに 1 行）。
-    pub fn guessed_symbols_header(&self, res: &mut Response, f: &FileSymbols) {
-        if self.workspace.symbols_guessed && f.has_conditions {
-            res.header(header(
-                "WARN",
-                "SYMBOLS_GUESSED",
-                &[(
-                    "note",
-                    "#if was evaluated with symbols guessed from the .csproj files (first target, DefineConstants, DEBUG, TRACE); Directory.Build.props and conditions are not read, and files outside every .csproj folder get no symbols".to_string(),
-                )],
-            ));
+    /// .NET で `#if` を評価したファイルの注意(推測した、最初のターゲット、どのプロジェクトにもない)。同じ行は応答ごとに 1 回。
+    pub fn file_symbols_header(&self, res: &mut Response, display: &str, f: &FileSymbols) {
+        if f.has_conditions
+            && let Some(h) = self.workspace().note_for(display)
+        {
+            res.header(h);
         }
     }
 
@@ -166,7 +215,7 @@ impl Context {
                 ],
             )),
         }
-        self.guessed_symbols_header(res, f);
+        self.file_symbols_header(res, &p.display, f);
         if f.inactive_branches > 0 && !summarize_inactive {
             res.header(header(
                 "NOTE",
@@ -251,7 +300,7 @@ pub fn get_outline(ctx: &Context, path: &str, opt: &OutlineOptions) -> Result<St
     let target_is_dir = target.is_dir();
     let files = if target_is_dir {
         let mut v = Vec::new();
-        collect_cs_files(&target, ctx.workspace.is_unity, &mut v);
+        collect_cs_files(&target, ctx.workspace().is_unity, &mut v);
         v
     } else if target.is_file() {
         vec![target]
@@ -375,6 +424,18 @@ fn collect_cs_files(dir: &Path, unity: bool, out: &mut Vec<PathBuf>) {
         &mut entries,
     );
     out.extend(entries.into_iter().map(|e| e.path));
+}
+
+/// .NET のルートの下の .cs(除外するフォルダを除く)。
+pub fn cs_files(root: &Path) -> Vec<PathBuf> {
+    let mut entries = Vec::new();
+    collect_files(
+        root,
+        false,
+        &|n| n.to_ascii_lowercase().ends_with(".cs"),
+        &mut entries,
+    );
+    entries.into_iter().map(|e| e.path).collect()
 }
 
 /// 走査で見つけたファイル。サイズと更新日時は走査のついでに取る

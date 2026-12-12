@@ -35,6 +35,8 @@ const PACKAGE_CACHE: &str = "Library/PackageCache";
 /// 1 ファイル分のキャッシュ。更新日時とサイズが変わったら作り直す。
 pub struct CachedFile {
     modified: Option<SystemTime>,
+    /// 解析に使ったシンボルの世代。Workspace の世代が変わったら解析し直す。
+    generation: u64,
     len: u64,
     pub display: String,
     pub symbols: FileSymbols,
@@ -68,16 +70,19 @@ impl FileCache {
         modified: Option<SystemTime>,
         len: u64,
     ) -> Result<Arc<CachedFile>, String> {
+        let generation = ctx.workspace().generation;
         if let Some(c) = self.lock().get(path)
             && c.modified == modified
             && c.len == len
             && modified.is_some()
+            && c.generation == generation
         {
             return Ok(c.clone());
         }
         // 解析はロックの外で行う（並列に解析できるように）。
         let parsed = ctx.parse_file(path)?;
         let entry = Arc::new(CachedFile {
+            generation: parsed.generation,
             modified,
             len,
             display: parsed.display,
@@ -116,7 +121,7 @@ impl FileCache {
 
 /// 検索対象のファイル（名前順）。ルート以下と、Unity では `Library/PackageCache` 以下。
 fn walk(ctx: &Context, accept: &dyn Fn(&str) -> bool) -> Vec<FileEntry> {
-    let unity = ctx.workspace.is_unity;
+    let unity = ctx.workspace().is_unity;
     let mut files = Vec::new();
     collect_files(ctx.guard.root(), unity, accept, &mut files);
     let cache = ctx.guard.root().join(PACKAGE_CACHE);
@@ -401,9 +406,10 @@ pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> 
         })
         .collect();
     // 並べ替えは小さなキーで行い、出力行は上限内のぶんだけ作る。
+    let unity = ctx.workspace().is_unity;
     let keys: Vec<(u8, String)> = entries
         .iter()
-        .map(|e| path_key(ctx.workspace.is_unity, &e.display))
+        .map(|e| path_key(unity, &e.display))
         .collect();
     let mut hits: Vec<(u8, usize, usize)> = Vec::new(); // (スコア, ファイル, シンボル)
     for (fi, entry) in entries.iter().enumerate() {
@@ -429,7 +435,7 @@ pub fn search_symbols(ctx: &Context, q: &SymbolQuery) -> Result<String, String> 
     }
     for &(_, fi, si) in hits.iter().take(limit) {
         let (entry, s) = (&entries[fi], &entries[fi].symbols.symbols[si]);
-        ctx.guessed_symbols_header(&mut res, &entry.symbols);
+        ctx.file_symbols_header(&mut res, &entry.display, &entry.symbols);
         res.line(row(&[
             &format!("{}:{}", entry.display, s.start_line),
             &escape(&s.anchor()),
@@ -489,7 +495,8 @@ pub fn search_pattern(ctx: &Context, q: &PatternQuery) -> Result<String, String>
         Some("**/*.cs"),
         &mut res,
     )?;
-    files.sort_by_cached_key(|f| path_key(ctx.workspace.is_unity, &ctx.guard.display(&f.path)));
+    let unity = ctx.workspace().is_unity;
+    files.sort_by_cached_key(|f| path_key(unity, &ctx.guard.display(&f.path)));
 
     let results = par_map(&files, |f| scan_file(f, &re, context, limit));
 

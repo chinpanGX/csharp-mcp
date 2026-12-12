@@ -69,14 +69,31 @@ struct Target {
     display: String,
     line: usize,
     column: usize,
+    /// ファイル先頭からのバイト位置(.NET でワーカーに渡す。Shift_JIS でも列がずれない)。
+    byte: usize,
+    /// .NET のルート(ブロックしてよい場所で決める)。
+    dotnet: bool,
     name: String,
     headers: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct WorkerResult {
     symbol: WorkerSymbol,
     references: Vec<WorkerRef>,
+    /// .NET: 捨てた、ルートの外の参照の数。
+    #[serde(default)]
+    outside_root: u64,
+    /// .NET: 外した、obj/ の下の生成ファイルの参照の数。
+    #[serde(default)]
+    generated_excluded: u64,
+    /// .NET: 探していない種類(generators、xaml、razor、cshtml)。
+    #[serde(default)]
+    not_searched: Vec<String>,
+    /// .NET: 読み直しの組み立て中なので、前の中身で答えた。
+    #[serde(default)]
+    reloading: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,16 +144,33 @@ pub async fn find_references(ctx: Arc<Context>, q: RefQuery) -> Result<String, S
             return fallback(ctx, &q, target, &format!("C# worker exited: {m}")).await;
         }
     };
-    let params = serde_json::json!({
+    let dotnet = target.dotnet;
+    let mut params = serde_json::json!({
         "path": target.display,
         "line": target.line,
         "column": target.column,
         "kind": q.kind.as_str(),
     });
-    let value = match worker
-        .request("findReferences", params, REQUEST_TIMEOUT)
-        .await
+    if dotnet {
+        params["byteOffset"] = target.byte.into();
+    }
+    let mut reply = worker
+        .request("findReferences", params.clone(), REQUEST_TIMEOUT)
+        .await;
+    if dotnet
+        && matches!(&reply, Err(WorkerError::RequestFailed(m)) if m.contains("changed on disk"))
     {
+        // 保存した直後で、ワーカーがまだ読んでいない。変わったことを知らせてから聞き直す
+        // (ワーカーは届いた変更を当ててから答える)。1 回だけ
+        worker.notify(
+            "filesChanged",
+            serde_json::json!({ "paths": [target.display] }),
+        );
+        reply = worker
+            .request("findReferences", params, REQUEST_TIMEOUT)
+            .await;
+    }
+    let value = match reply {
         Ok(v) => v,
         Err(WorkerError::Remote(m)) => return Err(format!("C# worker: {m}")),
         Err(WorkerError::RequestFailed(m)) => {
@@ -216,6 +250,8 @@ fn resolve_target(ctx: &Context, q: &RefQuery) -> Result<Target, String> {
         display: p.display,
         line,
         column,
+        byte,
+        dotnet: !ctx.workspace().is_unity,
         name,
         headers,
     })
@@ -421,9 +457,13 @@ fn format_result(
     for h in target.headers {
         res.header(h);
     }
+    let dotnet = target.dotnet;
+    if dotnet {
+        dotnet_headers(&mut res, &result);
+    }
     let sym = &result.symbol;
     // Unity のメッセージやシリアライズは Unity のプロジェクトだけ
-    if sym.unity_message && ctx.workspace.is_unity {
+    if sym.unity_message && ctx.workspace().is_unity {
         res.header(header(
             "NOTE",
             "UNITY_IMPLICIT_REF",
@@ -437,7 +477,7 @@ fn format_result(
             ],
         ));
     }
-    if sym.serialized_field && ctx.workspace.is_unity {
+    if sym.serialized_field && ctx.workspace().is_unity {
         res.header(header(
             "NOTE",
             "UNITY_IMPLICIT_REF",
@@ -453,8 +493,8 @@ fn format_result(
     }
 
     let mut refs = result.references;
+    let unity = !dotnet;
     refs.sort_by(|a, b| {
-        let unity = ctx.workspace.is_unity;
         (search::path_key(unity, &a.path), a.line, a.column).cmp(&(
             search::path_key(unity, &b.path),
             b.line,
@@ -499,7 +539,84 @@ fn format_result(
             ])
         ));
     }
+    if dotnet {
+        // 読み込む構成は Debug だけ。無効な #if の分岐の中の参照は返らないので、表示したファイルにあれば知らせる
+        let (branches, files) = views
+            .values()
+            .flatten()
+            .filter_map(|v| v.symbols.as_ref())
+            .map(|c| c.symbols.inactive_branches)
+            .filter(|&n| n > 0)
+            .fold((0, 0), |(b, f), n| (b + n, f + 1));
+        if files > 0 {
+            res.header(header(
+                "NOTE",
+                "PREPROCESSOR",
+                &[
+                    ("inactive_branches", branches.to_string()),
+                    ("files", files.to_string()),
+                    (
+                        "note",
+                        "references inside #if branches that are inactive here (Debug configuration, first target) may not be returned".to_string(),
+                    ),
+                ],
+            ));
+        }
+    }
     res.render()
+}
+
+/// .NET の結果の注意: 古いかもしれない、探していない種類、捨てた・外した参照。
+fn dotnet_headers(res: &mut Response, r: &WorkerResult) {
+    if r.reloading {
+        res.header(header(
+            "NOTE",
+            "RELOADING",
+            &[(
+                "note",
+                "the projects are being reloaded; answered from the previous load (file edits are applied)".to_string(),
+            )],
+        ));
+    }
+    if !r.not_searched.is_empty() {
+        res.header(header(
+            "NOTE",
+            "NOT_SEARCHED",
+            &[
+                ("kinds", r.not_searched.join(",")),
+                (
+                    "note",
+                    "references from source generator output and from XAML/Razor files are not returned".to_string(),
+                ),
+            ],
+        ));
+    }
+    if r.outside_root > 0 {
+        res.header(header(
+            "WARN",
+            "OUTSIDE_ROOT",
+            &[
+                ("count", r.outside_root.to_string()),
+                (
+                    "note",
+                    "references in files outside the root are not shown".to_string(),
+                ),
+            ],
+        ));
+    }
+    if r.generated_excluded > 0 {
+        res.header(header(
+            "NOTE",
+            "GENERATED_EXCLUDED",
+            &[
+                ("count", r.generated_excluded.to_string()),
+                (
+                    "note",
+                    "references in generated files under obj/ are not shown".to_string(),
+                ),
+            ],
+        ));
+    }
 }
 
 fn truncate(s: &str) -> String {
@@ -551,9 +668,24 @@ mod tests {
         status: serde_json::Value,
         reply: impl Fn(&serde_json::Value) -> serde_json::Value + Send + 'static,
     ) -> (WorkerClient, Arc<Mutex<Vec<serde_json::Value>>>) {
+        fake_worker_with(&[], status, reply).await
+    }
+
+    /// `pre`(通知の params。`method` を入れる)を status より先に送る偽のワーカー。通知も記録する。
+    async fn fake_worker_with(
+        pre: &[serde_json::Value],
+        status: serde_json::Value,
+        reply: impl Fn(&serde_json::Value) -> serde_json::Value + Send + 'static,
+    ) -> (WorkerClient, Arc<Mutex<Vec<serde_json::Value>>>) {
         let (client_read, mut worker_write) = tokio::io::duplex(1 << 16);
         let (worker_read, client_write) = tokio::io::duplex(1 << 16);
         let client = WorkerClient::connect(client_read, client_write, None);
+        for p in pre {
+            worker_write
+                .write_all(format!("{p}\n").as_bytes())
+                .await
+                .unwrap();
+        }
         let status = json!({"jsonrpc": "2.0", "method": "status", "params": status});
         worker_write
             .write_all(format!("{status}\n").as_bytes())
@@ -565,10 +697,10 @@ mod tests {
             let mut lines = BufReader::new(worker_read).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let msg: serde_json::Value = serde_json::from_str(&line).unwrap();
+                seen2.lock().unwrap().push(msg.clone());
                 if msg.get("id").is_none() {
                     continue;
                 }
-                seen2.lock().unwrap().push(msg.clone());
                 let mut resp = reply(&msg);
                 resp["jsonrpc"] = "2.0".into();
                 resp["id"] = msg["id"].clone();
@@ -713,6 +845,217 @@ mod tests {
         let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
         assert!(out.contains("[WARN:DEGRADED unresolved_refs=3"), "{out}");
         assert!(out.contains("[NOTE:UNITY_IMPLICIT_REF"), "{out}");
+    }
+
+    /// .NET のルート(Player.cs と Other.cs を App/ に置く)。
+    fn dotnet_sample() -> (tempfile::TempDir, Context) {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("App")).unwrap();
+        fs::write(d.path().join("App/Player.cs"), PLAYER).unwrap();
+        fs::write(d.path().join("App/Other.cs"), OTHER).unwrap();
+        let guard = PathGuard::new(d.path(), &[PathBuf::from(".")], false)
+            .unwrap()
+            .dotnet();
+        let workspace = Workspace::load(guard.root(), None);
+        (d, Context::new(guard, workspace))
+    }
+
+    fn dotnet_query() -> RefQuery {
+        let mut q = query("Move");
+        q.path = "App/Player.cs".to_string();
+        q
+    }
+
+    fn dotnet_result(extra: serde_json::Value) -> serde_json::Value {
+        let mut r = json!({"result": {
+            "symbol": {"name": "Move", "kind": "Method", "display": "Player.Move(int)"},
+            "references": [
+                {"path": "App/Player.cs", "line": 10, "column": 10, "kind": "def"},
+                {"path": "App/Other.cs", "line": 3, "column": 28, "kind": "call"}
+            ]
+        }});
+        for (k, v) in extra.as_object().unwrap() {
+            r["result"][k] = v.clone();
+        }
+        r
+    }
+
+    #[tokio::test]
+    async fn dotnet_reports_what_the_worker_could_not_search_and_sends_the_byte_offset() {
+        let (_d, mut ctx) = dotnet_sample();
+        let (w, seen) = fake_worker(ready(), |_| {
+            dotnet_result(json!({"outsideRoot": 2, "generatedExcluded": 3,
+                                 "notSearched": ["generators", "xaml"], "reloading": true}))
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        for h in [
+            "[NOTE:RELOADING",
+            "[WARN:OUTSIDE_ROOT count=2",
+            "[NOTE:GENERATED_EXCLUDED count=3",
+            "[NOTE:NOT_SEARCHED kinds=\"generators,xaml\"",
+        ] {
+            assert!(out.contains(h), "{h}: {out}");
+        }
+        assert_eq!(body(&out).len(), 2, "{out}");
+        let req = seen.lock().unwrap()[0].clone();
+        // Move の名前の位置(バイト)。Shift_JIS のファイルでもずれないよう、.NET ではバイト位置も渡す
+        let byte = PLAYER.find("Move(int s)").unwrap();
+        assert_eq!(req["params"]["byteOffset"], byte, "{req}");
+    }
+
+    #[tokio::test]
+    async fn dotnet_notes_inactive_branches_in_the_files_of_the_results() {
+        let (d, mut ctx) = dotnet_sample();
+        fs::write(
+            d.path().join("App/Other.cs"),
+            "class Other\n{\n    void Run(Player p) { p.Move(1); }\n#if RELEASE_ONLY\n    void R(Player p) { p.Move(2); }\n#endif\n}\n",
+        )
+        .unwrap();
+        let (w, _) = fake_worker(ready(), |_| dotnet_result(json!({}))).await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        // 読み込む構成は Debug だけなので、無効な分岐の中の参照は返らない
+        assert!(
+            out.contains("[NOTE:PREPROCESSOR inactive_branches=1 files=1"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn unity_has_no_dotnet_headers_and_no_byte_offset() {
+        let (_d, mut ctx) = sample();
+        let (w, seen) = fake_worker(ready(), |_| {
+            let mut r = move_result(false);
+            r["result"]["outsideRoot"] = 2.into();
+            r["result"]["reloading"] = true.into();
+            r
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), query("Move")).await.unwrap();
+        assert!(
+            !out.contains("OUTSIDE_ROOT") && !out.contains("RELOADING"),
+            "{out}"
+        );
+        assert!(
+            seen.lock().unwrap()[0]["params"]
+                .get("byteOffset")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn dotnet_reads_the_file_again_when_it_changed_after_the_worker_read_it() {
+        let (_d, mut ctx) = dotnet_sample();
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let asked2 = asked.clone();
+        let (w, seen) = fake_worker(ready(), move |_| {
+            if asked2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                json!({"error": {"code": -32001, "message": "App/Player.cs changed on disk after it was read; retry when the change has been read"}})
+            } else {
+                dotnet_result(json!({}))
+            }
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        assert!(!out.contains("LOADING_FALLBACK"), "{out}");
+        assert_eq!(body(&out).len(), 2, "{out}");
+        // 聞き直す前に、変わったファイルを知らせる(ワーカーは変更を当ててから答える)
+        let seen = seen.lock().unwrap();
+        let methods: Vec<&str> = seen.iter().map(|m| m["method"].as_str().unwrap()).collect();
+        assert_eq!(
+            methods,
+            ["findReferences", "filesChanged", "findReferences"]
+        );
+        assert_eq!(seen[1]["params"]["paths"], json!(["App/Player.cs"]));
+    }
+
+    #[tokio::test]
+    async fn only_files_that_existed_when_the_load_started_count_as_removed() {
+        let (d, mut ctx) = dotnet_sample();
+        fs::create_dir_all(d.path().join("App/Removed")).unwrap();
+        fs::write(d.path().join("App/Removed/R.cs"), "class R {}").unwrap();
+        ctx.mark_load_start();
+        // 読み込みの途中に作られたファイルは、ワーカーの projects にはまだない
+        fs::write(d.path().join("App/Late.cs"), "class Late {}").unwrap();
+        let projects = json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[
+            {"name":"App","csproj":"App/App.csproj","targetOrder":0,"symbols":["X"],
+             "documents":["App/Player.cs","App/Other.cs"]}]}});
+        let (w, _) = fake_worker_with(&[projects], ready(), |_| move_result(false)).await;
+        w.wait_ready(Duration::from_secs(5)).await;
+        ctx.worker = Some(w);
+        let ws = ctx.workspace();
+        assert!(
+            ws.note_for("App/Removed/R.cs")
+                .unwrap()
+                .starts_with("[NOTE:NOT_IN_PROJECT")
+        );
+        // ルートは正規化したもの(CI の一時フォルダは /private/var や短い名前のことがある)
+        assert!(
+            ws.defines_for(&ctx.guard.root().join("App/Late.cs"))
+                .contains("X")
+        );
+        assert_eq!(ws.note_for("App/Late.cs"), None);
+    }
+
+    #[tokio::test]
+    async fn dotnet_falls_back_when_the_retry_also_fails() {
+        let (_d, mut ctx) = dotnet_sample();
+        let (w, seen) = fake_worker(ready(), |_| {
+            json!({"error": {"code": -32001, "message": "App/Player.cs changed on disk after it was read; retry when the change has been read"}})
+        })
+        .await;
+        ctx.worker = Some(w);
+        let out = find_references(Arc::new(ctx), dotnet_query())
+            .await
+            .unwrap();
+        assert!(out.starts_with("[STATUS:LOADING_FALLBACK"), "{out}");
+        let requests = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m["method"] == "findReferences")
+            .count();
+        assert_eq!(requests, 2); // 聞き直しは 1 回だけ
+    }
+
+    #[tokio::test]
+    async fn dotnet_projects_replace_the_guessed_symbols() {
+        let (d, mut ctx) = dotnet_sample();
+        fs::write(
+            d.path().join("App/Cond.cs"),
+            "class Cond {\n#if FROM_PROPS\n void Props() { }\n#endif\n}\n",
+        )
+        .unwrap();
+        let projects = json!({"jsonrpc":"2.0","method":"projects","params":{"projects":[
+            {"name":"App","csproj":"App/App.csproj","targetOrder":0,"symbols":["FROM_PROPS"],
+             "documents":["App/Player.cs","App/Other.cs","App/Cond.cs"]}]}});
+        let q = crate::search::SymbolQuery {
+            query: "Props".to_string(),
+            kind: crate::search::KindFilter::All,
+            path_glob: None,
+            limit: 50,
+        };
+        // 推測の段階では FROM_PROPS が立たない(キャッシュにも載る)
+        let out = crate::search::search_symbols(&ctx, &q).unwrap();
+        assert!(!out.contains("M:Cond.Props()#"), "{out}");
+        let (w, _) = fake_worker_with(&[projects], ready(), |_| move_result(false)).await;
+        w.wait_ready(Duration::from_secs(5)).await;
+        ctx.worker = Some(w);
+        // 世代が変わったので、ファイルが変わっていなくても解析し直す
+        let out = crate::search::search_symbols(&ctx, &q).unwrap();
+        // Directory.Build.props の FROM_PROPS は推測では立たないが、projects で立つ
+        assert!(out.contains("M:Cond.Props()#"), "{out}");
+        assert!(!out.contains("SYMBOLS_GUESSED"), "{out}");
     }
 
     #[tokio::test]
