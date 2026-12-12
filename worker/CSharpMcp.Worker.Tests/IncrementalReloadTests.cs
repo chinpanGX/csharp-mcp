@@ -270,6 +270,46 @@ public class IncrementalReloadTests : IDisposable
     }
 
     [Fact]
+    public void FileThatDidNotChangeIsNotReadIntoTheSolutionAgain()
+    {
+        // csproj の読み直しのあとに、同じファイルの変更通知が届く(一括変更、ブランチの切り替え)。
+        // 中身が同じなのに入れ替えると、そのプロジェクトと、それを参照するプロジェクトをコンパイルし直すことになる
+        _host.Load(_p.Root);
+        var before = _host.Solution;
+
+        _host.FilesChanged([Sample.HealthPath, Sample.PlayerPath]);
+
+        Assert.Same(before, _host.Solution);
+    }
+
+    [Fact]
+    public async Task PathInAnotherCaseUpdatesTheFile()
+    {
+        _host.Load(_p.Root);
+        _p.Write(Sample.HealthPath, Sample.Health + "// edited");
+
+        _host.FilesChanged([Sample.HealthPath.ToUpperInvariant()]);
+
+        var document = _host.Solution!.Projects.SelectMany(p => p.Documents).Single(d => d.Name == "Health.cs");
+        Assert.EndsWith("// edited", (await document.GetTextAsync()).ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SeveralChangesInOneNotificationEqualAFreshLoad()
+    {
+        _host.Load(_p.Root);
+        _p.Write(Sample.HealthPath, Sample.Health + "// edited");
+        _p.Write(Sample.PlayerPath, _p.Read(Sample.PlayerPath) + "// edited");
+        File.Delete(FullPath(Sample.EnemyPath));
+
+        _host.FilesChanged([Sample.EnemyPath, Sample.HealthPath, Sample.PlayerPath, Sample.HealthPath]);
+
+        var fresh = new WorkspaceHost();
+        fresh.Load(_p.Root);
+        Assert.Equal(Dump(fresh), Dump(_host));
+    }
+
+    [Fact]
     public void OldCompilationsAreReleased()
     {
         _host.Load(_p.Root);
