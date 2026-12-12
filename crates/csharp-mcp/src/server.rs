@@ -67,13 +67,14 @@ pub struct SearchPatternParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct EditParams {
-    /// .cs file relative to the project root. Only Assets/ (and folders given with --allow-write) are writable.
+    /// .cs file relative to the project root. Writable: Assets/ in Unity projects, the whole root in .NET projects, and folders given with --allow-write.
     pub path: String,
     /// "replace_body", "replace_member", "insert_after", "insert_before", "delete_member" or "add_usings".
     pub action: String,
     /// Anchor of the target member from get_outline / search_symbols (not needed for add_usings).
     pub anchor: Option<String>,
     /// Optimistic lock: the 6-hex hash at the end of the anchor; may be left out when the anchor ends with #hash.
+    /// After an edit, use the hash= (or new_anchor=) it returned.
     /// For add_usings, the file_hash from get_outline (required).
     pub expected_hash: Option<String>,
     /// Code to insert or replace with. For replace_body, the statements without braces (or a full { } block).
@@ -194,7 +195,7 @@ impl Server {
 
     #[tool(
         name = "search_symbols",
-        description = "Find types and members by name across the project. Results are ranked exact > prefix > substring, then Assets/ first, and each line gives path:line, the anchor and the one-line declaration."
+        description = "Find types and members by name across the project. Results are ranked exact > prefix > substring, then Assets/ first in Unity projects, and each line gives path:line, the anchor and the one-line declaration."
     )]
     async fn search_symbols(
         &self,
@@ -237,7 +238,7 @@ impl Server {
 
     #[tool(
         name = "edit_symbol",
-        description = "Edit one member safely: replace its body or the whole declaration, insert a member before/after it, delete it, or add using directives. Line endings, BOM and indentation follow the file. The edit is refused if expected_hash is stale or if it would add a syntax error, and the file is then left untouched."
+        description = "Edit one member safely: replace its body or the whole declaration, insert a member before/after it, delete it, or add using directives. Line endings, BOM and indentation follow the file. The edit is refused if expected_hash is stale or if it would add a syntax error, and the file is then left untouched. Success returns hash=<new hash> for the next edit of the same member, or new_anchor= when the name, kind or parameters changed or a member was inserted."
     )]
     async fn edit_symbol(&self, Parameters(p): Parameters<EditParams>) -> Result<String, String> {
         let req = EditRequest {
@@ -292,6 +293,6 @@ impl Server {
 #[tool_handler(
     router = self.tool_router,
     name = "csharp-mcp",
-    instructions = "Fast, token-light C# code navigation for Unity projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need, and edit_symbol to change one member using its anchor and hash. Use find_references to find callers, writes and implementations of a symbol. Output is one entry per line; lines starting with [WARN:...], [NOTE:...] or [STATUS:...] describe problems or caveats."
+    instructions = "Fast, token-light C# code navigation for Unity and .NET projects. Use search_symbols to find a type or member by name, search_pattern for text such as string literals, get_outline to list the types and members of a file or folder with their anchors (e.g. M:Game.Player.Move(Vector2)#a1b2c3), then get_symbol_body to read only the members you need, and edit_symbol to change one member using its anchor and hash. Use find_references to find callers, writes and implementations of a symbol. Output is one entry per line; lines starting with [WARN:...], [NOTE:...] or [STATUS:...] describe problems or caveats."
 )]
 impl ServerHandler for Server {}

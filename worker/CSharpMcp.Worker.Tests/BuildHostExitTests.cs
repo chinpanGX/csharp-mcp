@@ -44,7 +44,7 @@ public class BuildHostExitTests
         };
         await worker.StandardInput.WriteLineAsync(init.ToJsonString());
         await worker.StandardInput.FlushAsync();
-        var target = await WaitForTargetAsync(p.Full("Hang/pid"));
+        using var target = await WaitForTargetAsync(p.Full("Hang/pid"));
 
         stop(worker);
         // WaitForExitAsync は出力の終わりも待つが、出力のパイプは BuildHost も持っているので、HasExited を見る
@@ -87,9 +87,13 @@ public class BuildHostExitTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         while (true)
         {
-            if (File.Exists(pidFile) && int.TryParse((await ReadSharedAsync(pidFile)).Trim(), out var pid))
+            // 書き途中の数字を読まないように、改行まで書かれてから読む
+            var text = File.Exists(pidFile) ? await ReadSharedAsync(pidFile) : "";
+            if (text.EndsWith('\n') && int.TryParse(text.Trim(), out var pid))
             {
-                return Process.GetProcessById(pid);
+                var process = Process.GetProcessById(pid);
+                _ = process.SafeHandle; // ハンドルを持っておく(PID が使い回されても、別のプロセスを見ない)
+                return process;
             }
             await Task.Delay(200, cts.Token);
         }

@@ -131,12 +131,17 @@ pub fn edit_symbol(ctx: &Context, req: &EditRequest) -> Result<String, String> {
     let defines = ctx.workspace().defines_for(&real);
     let code_lf = code.map(normalize_code).unwrap_or_default();
 
-    let expected = match req.expected_hash.as_deref() {
+    // 省ける項目に空文字を送るクライアントがあるので、空文字は省いたものとして扱う。
+    let expected = match req
+        .expected_hash
+        .as_deref()
+        .filter(|h| !h.trim().is_empty())
+    {
         Some(h) => h,
         None if action != EditAction::AddUsings => req
             .anchor
             .as_deref()
-            .and_then(|a| a.trim().rsplit_once('#'))
+            .and_then(|a| a.trim().split_once('#'))
             .map(|(_, h)| h)
             .ok_or("expected_hash is required unless the anchor ends with its #hash")?,
         None => {
@@ -1092,6 +1097,17 @@ namespace Game
         let err = edit_symbol(&ctx, &r).unwrap_err();
         assert!(err.contains("expected_hash"), "{err}");
         assert_eq!(read(&d, "Assets/Player.cs"), before);
+
+        // 空文字は省いたのと同じ(アンカーの末尾のハッシュを使う)
+        let (anchor, _) = sym(&ctx, "Assets/Player.cs", "Move");
+        let r = req(
+            EditAction::ReplaceBody,
+            Some(anchor),
+            String::new(),
+            Some("Debug.Log(4);"),
+        );
+        edit_symbol(&ctx, &r).unwrap();
+        assert!(read(&d, "Assets/Player.cs").contains("Debug.Log(4);"));
     }
 
     #[test]

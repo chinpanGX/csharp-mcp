@@ -162,7 +162,7 @@ OK | hash=f28c90 | file_hash=77a1bc04 | lines=L45-L71
 ```
 
 - `hash` は、書き換えたあとの宣言のハッシュです。同じ宣言を続けて書き換えるときの `expected_hash` に使います。`replace_body` と `replace_member` で、宣言の名前と引数が変わらなかったときに返します
-- 名前や引数が変わったとき（`replace_member`）と、足したメンバー（`insert_after` / `insert_before`）は、`hash` の代わりに `new_anchor=M:Game.PlayerController.Move(Vector2)#f28c90` を返します
+- 名前、種類、引数が変わったとき（`replace_member`）と、足したメンバー（`insert_after` / `insert_before`）は、`hash` の代わりに `new_anchor=M:Game.PlayerController.Move(Vector2)#f28c90` を返します
 - `delete_member` は消した行の範囲（`removed=L45-L71`）を、`add_usings` は足した名前空間（`added=...`）を返します
 - `file_hash` は、書き換えたあとのファイルのハッシュです（`add_usings` の `expected_hash` に使う）
 
@@ -174,7 +174,7 @@ OK | hash=f28c90 | file_hash=77a1bc04 | lines=L45-L71
   - `new_code` 単体に構文エラーがある、または `#if` / `#endif` の対応が取れていない
   - 置き換えた後のファイルで、構文エラーや `#if` の不整合が増える
   - 読み込んでから書き込むまでの間に、ファイルが変わった
-- 書き込めるのは `Assets/` と `--allow-write` で指定したフォルダの .cs だけです。`Library/`、`Temp/`、`.git/` などには書き込めません。シンボリックリンク、読み取り専用のファイル（バージョン管理でチェックアウトしていないファイルなど）、UTF-8 でないファイルも拒否します
+- 書き込めるのは、Unity では `Assets/`、.NET ではルート全体と、`--allow-write` で指定したフォルダの .cs だけです。`Library/`、`Temp/`、`.git/`(.NET では見ないフォルダ)などには書き込めません。シンボリックリンク、読み取り専用のファイル（バージョン管理でチェックアウトしていないファイルなど）、UTF-8 でないファイルも拒否します
 - 書き込みは 1 つずつ行います。同じフォルダの一時ファイルに書いてから、元のファイルと置き換えます
 - `int a, b;` のように 1 つの宣言に複数の名前がある場合、他の名前が消えてしまう削除や置き換えは拒否します
 

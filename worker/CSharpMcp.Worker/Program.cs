@@ -35,8 +35,14 @@ public static class Program
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         await using var output = new StreamWriter(protocolOut, utf8) { AutoFlush = true, NewLine = "\n" };
         var server = new WorkerServer(input, output);
-        await server.RunAsync();
-        ChildProcesses.KillChildren();
+        try
+        {
+            await server.RunAsync();
+        }
+        finally
+        {
+            ChildProcesses.KillChildren();
+        }
         return 0;
     }
 }

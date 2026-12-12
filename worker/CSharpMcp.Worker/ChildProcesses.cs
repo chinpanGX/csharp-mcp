@@ -22,7 +22,8 @@ internal static class ChildProcesses
         var job = CreateJobObjectW(IntPtr.Zero, null);
         var info = new JobObjectExtendedLimitInformation
         {
-            BasicLimitInformation = new JobObjectBasicLimitInformation { LimitFlags = JobObjectLimitKillOnJobClose },
+            // 離脱を求めるプロセス(CREATE_BREAKAWAY_FROM_JOB)は、許さないと起動に失敗する。BuildHost は求めない
+            BasicLimitInformation = new JobObjectBasicLimitInformation { LimitFlags = JobObjectLimitKillOnJobClose | JobObjectLimitBreakawayOk },
         };
         if (job == IntPtr.Zero
             || !SetInformationJobObject(job, JobObjectExtendedLimitInformationClass, ref info, Marshal.SizeOf<JobObjectExtendedLimitInformation>())
@@ -51,9 +52,9 @@ internal static class ChildProcesses
                 using var child = Process.GetProcessById(pid);
                 child.Kill(entireProcessTree: true);
             }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
             {
-                // もう終わっている
+                // もう終わっている(子孫の一部を止められないと AggregateException)
             }
         }
     }
@@ -76,6 +77,7 @@ internal static class ChildProcesses
     }
 
     const uint JobObjectLimitKillOnJobClose = 0x2000;
+    const uint JobObjectLimitBreakawayOk = 0x800;
     const int JobObjectExtendedLimitInformationClass = 9;
 
     [StructLayout(LayoutKind.Sequential)]
