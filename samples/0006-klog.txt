@@ -1,0 +1,9 @@
+16:03:19.663 worker=21080 KillChildren start mode=fast-enum pgrp=1021 ppid=18595
+16:03:19.668 worker=21080 proc_listchildpids(21080, size=64) = 1; buffer[0..8] = 21085,0,0,0,0,0,0,0
+16:03:19.679 worker=21080 proc_listchildpids(21085, size=64) = 1; buffer[0..8] = 21105,0,0,0,0,0,0,0
+16:03:19.681 worker=21080 [21085] SIGSTOP = -2; enumerated 554; children = 21105; SIGKILL = 0
+16:03:19.711 worker=21080 proc_listchildpids(21105, size=64) = 1; buffer[0..8] = 21106,0,0,0,0,0,0,0
+16:03:19.712 worker=21080 [21105] SIGSTOP = -2; enumerated 554; children = 21106; SIGKILL = 0
+16:03:19.725 worker=21080 proc_listchildpids(21106, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+16:03:19.726 worker=21080 [21106] SIGSTOP = -2; enumerated 552; children = ; SIGKILL = 0
+16:03:19.726 worker=21080 KillChildren end (fast-enum)
