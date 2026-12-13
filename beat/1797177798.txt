@@ -1,0 +1,33 @@
+16:03:18
+{ 15.10 17.60 17.35 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  527     1   527 ??       S      14:48 /System/Library/CoreServices/ReportCrash agent
+ 1021     1  1021 ??       S<     13:55 /bin/bash /opt/hca/start_hca.sh
+ 1838     1  1021 ??       S<     13:32 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1989  1049  1021 ??       S<     13:21 /bin/bash -e /Users/runner/work/_temp/22d4ea0e-dd49-4068-b0bc-c82f9f8c4ab6.sh
+ 1990  1989  1021 ??       S<     13:20 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1994  1990  1994 ??       S<s    13:20 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1995  1994  1994 ??       S<     13:20 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+18519  1990  1021 ??       S<     01:35 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+18589 18519  1021 ??       S<     01:34 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+18595 18589  1021 ??       R<     01:34 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+19836     1 19836 ??       Ss     00:42 /System/Library/CoreServices/ReportCrash daemon
+21070 18595  1021 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+21075 21070  1021 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+21076 21070  1021 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+21080 18595  1021 ??       R<     00:01 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+21085 21080  1021 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.ClassifiesWritesAndReads [95 ms]
+  Passed CSharpMcp.Worker.Tests.CrossAssemblyReferenceTests.OverrideOfAGenericBaseIncludesCallsToTheBaseMethod [123 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.ExtensionMethodCanBeSearchedFromItsCallSite [179 ms]
+  Passed CSharpMcp.Worker.Tests.CrossAssemblyReferenceTests.OverrideOfADllMethodIncludesCallsToTheBaseMethod [125 ms]
+  Passed CSharpMcp.Worker.Tests.CrossAssemblyReferenceTests.InterfaceMemberIncludesCallsInProjectsThatOnlyReferenceTheImplementation [125 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.DeletedFilesAreRemoved [203 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.NotLoadedIsAnError [50 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.CallsFilterReturnsOnlyCallsToThatImplementation [123 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.IncrementIsAWrite [72 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.InterfaceMemberIncludesCallsToEveryImplementation [65 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FindsDefinitionAndCallsAcrossProjects [66 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.NewFileGoesToTheProjectOfItsAsmdef [145 ms]
