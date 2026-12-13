@@ -1,0 +1,32 @@
+15:42:32
+{ 16.29 26.03 21.42 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  547     1   547 ??       S      10:54 /System/Library/CoreServices/ReportCrash agent
+ 1011     1  1011 ??       S<     10:09 /bin/bash /opt/hca/start_hca.sh
+ 1873     1  1011 ??       S<     09:43 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1881  1873  1011 ??       S<     09:38 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2020  1043  1011 ??       S<     09:33 /bin/bash -e /Users/runner/work/_temp/1f010e5b-fc42-4683-92ee-a84b877b8f6a.sh
+ 2021  2020  1011 ??       S<     09:33 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2024  2021  2024 ??       S<s    09:32 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2025  2024  2024 ??       S<     09:32 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+15902  2021  1011 ??       S<     00:16 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+15906 15902  1011 ??       S<     00:15 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+15907 15906  1011 ??       S<     00:15 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16156     1 16156 ??       Ss     00:09 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+16242 16156 16156 ??       S      00:07 sleep 9
+16262 15907  1011 ??       S<     00:04 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+16272 15907  1011 ??       S<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [345 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StaticMethod", kind: "all", expected: True) [87 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [71 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [22 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [45 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [88 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [15 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeAnswersAndReportsLoadingThenReady [96 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [124 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [45 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [54 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [9 s]
