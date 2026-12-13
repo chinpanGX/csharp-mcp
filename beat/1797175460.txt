@@ -1,0 +1,32 @@
+15:24:19
+{ 20.85 31.53 16.84 }
+System-wide memory free percentage: 72%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  525     1   525 ??       S      03:49 /System/Library/CoreServices/ReportCrash agent
+ 1015     1  1015 ??       S<     03:04 /bin/bash /opt/hca/start_hca.sh
+ 1841     1  1015 ??       S<     02:43 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1850  1841  1015 ??       S<     02:37 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1993  1046  1015 ??       S<     02:28 /bin/bash -e /Users/runner/work/_temp/3ecf868d-4ba7-42e2-aca6-35671bdcc712.sh
+ 1994  1993  1015 ??       S<     02:28 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1996  1994  1996 ??       S<s    02:28 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1996  1996 ??       S<     02:28 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 2029  1994  1015 ??       S<     02:23 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2088  2029  1015 ??       S<     02:21 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 2095  2088  1015 ??       R<     02:20 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 4109     1  4109 ??       Ss     00:10 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+ 4302  4109  4109 ??       S      00:07 sleep 8
+ 4337  2095  1015 ??       R<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+ 4356  2095  1015 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ProjectsThatAreNotRestoredMakeTheLoadDegraded [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused [6 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetLoadSendsTheProjectsBeforeTheStatus [8 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.FindReferencesOverTheProtocol [233 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadReadsRegeneratedProjects [242 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"vb\"}", reason: "unknown kind") [54 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\",\"entries\":[\"A.sln\",\"B.cs"···, reason: "only entry") [11 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\",\"entries\":[]}", reason: "entries") [30 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\"}", reason: "entries") [44 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.EndOfInputStopsTheLoop [16 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.UnityLoadSendsNoProjects [88 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [9 s]
