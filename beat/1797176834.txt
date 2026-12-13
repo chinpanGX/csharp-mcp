@@ -1,0 +1,35 @@
+15:47:13
+{ 29.40 36.21 23.43 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  526     1   526 ??       S      07:20 /System/Library/CoreServices/ReportCrash agent
+ 1004     1  1004 ??       S<     06:34 /bin/bash /opt/hca/start_hca.sh
+ 2017     1  1004 ??       S<     06:02 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2022  2017  1004 ??       S<     05:59 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2047  1043  1004 ??       S<     05:52 /bin/bash -e /Users/runner/work/_temp/181e751d-c943-4a10-b6d1-ebd3c252ad64.sh
+ 2058  2047  1004 ??       S<     05:52 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2103  2058  2103 ??       S<s    05:52 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2108  2103  2103 ??       S<     05:52 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 9673  2058  1004 ??       S<     00:36 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 9691  9673  1004 ??       S<     00:34 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 9692  9691  1004 ??       R<     00:34 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+10340     1 10340 ??       Ss     00:09 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+10426 10340 10340 ??       S      00:08 sleep 10
+10625  9692  1004 ??       R<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+10679  9692  1004 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+10680  9692  1004 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+10689 10680  1004 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+10690 10680  1004 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [630 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [134 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensSeveralProjectFilesEvenWhenOneReferencesAnother [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.OverrideInAProjectThatUsesOnlyTheOtherTargetIsFound [3 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.WideHierarchyFinishesInTime [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.UnityHasNoProjectsDescription [74 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesOutsideTheRootAreLeftOutAndCounted [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.CallsFilterAlsoFindsCallsThroughTheOtherTarget [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [6 s]
