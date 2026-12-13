@@ -1,0 +1,32 @@
+15:27:06
+{ 7.61 8.34 6.07 }
+System-wide memory free percentage: 92%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  546     1   546 ??       S      09:20 /System/Library/CoreServices/ReportCrash agent
+  985     1   985 ??       S<     08:57 /bin/bash /opt/hca/start_hca.sh
+ 3873     1   985 ??       S<     05:33 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 4048  3873   985 ??       S<     05:31 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 4058  2950   985 ??       S<     05:28 /bin/bash -e /Users/runner/work/_temp/6b79297a-8685-4b88-94fd-c2a5c0b79545.sh
+ 4060  4058   985 ??       S<     05:28 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 4062  4060  4062 ??       S<s    05:28 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 4063  4062  4062 ??       S<     05:28 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 6532     1  6532 ??       Ss     04:01 /System/Library/CoreServices/ReportCrash daemon
+12816  4060   985 ??       S<     00:35 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+12820 12816   985 ??       S<     00:34 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+12823 12820   985 ??       R<     00:34 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+13847 12823   985 ??       R<     00:00 dotnet restore DotnetProbe.slnx
+13850 13847   985 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+13851 13847   985 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+   at System.Linq.Enumerable.IEnumerableWhereIterator`1.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.FirstOrDefault[TSource](IEnumerable`1 source)
+   at Microsoft.CodeAnalysis.MSBuild.NetCoreBuildHost.FindMSBuild(String projectOrSolutionFilePath, Boolean includeUnloadableInstances)
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FailedReloadKeepsThePreviousProjects [2 s]
+[xUnit.net 00:00:34.16]     CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [FAIL]
+[xUnit.net 00:00:34.16]       process 13274 started by the design-time build is still running after the worker ended
+[xUnit.net 00:00:34.16]       Stack Trace:
+[xUnit.net 00:00:34.16]         /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/BuildHostExitTests.cs(63,0): at CSharpMcp.Worker.Tests.BuildHostExitTests.AssertTheTargetEndsAfter(Action`1 stop)
+[xUnit.net 00:00:34.16]         --- End of stack trace from previous location ---
