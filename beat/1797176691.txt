@@ -1,0 +1,26 @@
+15:44:50
+{ 6.69 19.15 19.36 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  547     1   547 ??       S      13:13 /System/Library/CoreServices/ReportCrash agent
+ 1011     1  1011 ??       S<     12:28 /bin/bash /opt/hca/start_hca.sh
+ 1873     1  1011 ??       S<     12:02 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2020  1043  1011 ??       S<     11:52 /bin/bash -e /Users/runner/work/_temp/1f010e5b-fc42-4683-92ee-a84b877b8f6a.sh
+ 2021  2020  1011 ??       S<     11:52 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2024  2021  2024 ??       S<s    11:51 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2025  2024  2024 ??       S<     11:51 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+19809     1 19809 ??       Ss     00:06 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+19851  2021  1011 ??       R<     00:06 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+19900 19809 19809 ??       S      00:04 sleep 9
+19901 19851  1011 ??       S<     00:04 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+19902 19901  1011 ??       R<     00:04 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+19944 19902  1011 ??       R<     00:03 dotnet restore DotnetProbe.slnx
+20095 19944  1011 ??       S<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+20096 19944  1011 ??       R<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.15]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.26]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.35]   Starting:    CSharpMcp.Worker.Tests
