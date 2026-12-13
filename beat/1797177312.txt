@@ -1,0 +1,30 @@
+15:55:12
+{ 14.21 21.55 21.45 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  526     1   526 ??       S      15:18 /System/Library/CoreServices/ReportCrash agent
+ 1004     1  1004 ??       S<     14:32 /bin/bash /opt/hca/start_hca.sh
+ 2017     1  1004 ??       S<     14:00 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2047  1043  1004 ??       S<     13:50 /bin/bash -e /Users/runner/work/_temp/181e751d-c943-4a10-b6d1-ebd3c252ad64.sh
+ 2058  2047  1004 ??       S<     13:50 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2103  2058  2103 ??       S<s    13:50 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2108  2103  2103 ??       S<     13:50 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+19518     1 19518 ??       Ss     02:28 /System/Library/CoreServices/ReportCrash daemon
+22127  2058  1004 ??       S<     00:54 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+22134 22127  1004 ??       R<     00:53 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+22138 22134  1004 ??       R<     00:53 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+23454 22138  1004 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+23455 22138  1004 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file moved to another project and edited") [59 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "nullable") [103 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project reference to a missing project") [85 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project added") [79 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file edited without a notification") [160 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.FileAddedWhileReloadingDoesNotRestartTheBuildButIsDecidedAfterTheSwap [16 s]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file listed twice in different case") [121 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file deleted") [78 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "assembly name") [104 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "dll missing") [100 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "loose file registered") [96 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "dll added") [154 ms]
