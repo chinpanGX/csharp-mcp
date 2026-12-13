@@ -1,0 +1,22 @@
+15:56:26
+{ 9.54 18.80 20.43 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  526     1   526 ??       S      16:32 /System/Library/CoreServices/ReportCrash agent
+ 1004     1  1004 ??       S<     15:46 /bin/bash /opt/hca/start_hca.sh
+ 2103     1  2103 ??       S<s    15:04 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2108  2103  2103 ??       S<     15:04 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+19518     1 19518 ??       Ss     03:42 /System/Library/CoreServices/ReportCrash daemon
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FailedReloadKeepsThePreviousProjects [4 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [6 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.MalformedLinesAreAnsweredAndTheLoopContinues [2 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.RequestBeforeInitializeIsNotReady [1 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsALoadThatHangs [3 s]
+[xUnit.net 00:01:56.67]   Finished:    CSharpMcp.Worker.Tests
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.UnknownMethodIsAnError [6 ms]
+
+Test Run Successful.
+Total tests: 219
+     Passed: 219
+ Total time: 1.9539 Minutes
