@@ -1,0 +1,6 @@
+15:19:37.491 worker=4703 KillChildren end (staged)
+15:19:37.563 worker=6249 KillChildren start mode=staged pgrp=1006 ppid=6244
+15:19:41.584 worker=6249 proc_listchildpids(6249, size=64) = 1; buffer[0..8] = 6250,0,0,0,0,0,0,0
+15:19:41.585 worker=6249 [6250] before SIGSTOP
+15:19:45.595 worker=6249 [6250] SIGSTOP = 0
+15:19:49.605 worker=6249 [6250] before enumerate
