@@ -74,9 +74,15 @@ def rescue():
             gone = True
             n += 1
             put(f"{n:04d}-runner-gone", "\n=====\n".join(history))
-        if time.time() - beat > 30:
+        # 10 秒ごとに、今の状態を外へ書く(生きている印も兼ねる)
+        if time.time() - beat > 10:
             beat = time.time()
-            api("PUT", f"contents/beat/{int(beat)}.txt", {"message": "beat", "branch": BRANCH, "content": ""})
+            live = (snapshot.splitlines()[0] + "\n"
+                    + sh("sysctl -n vm.loadavg; memory_pressure -Q | tail -1")
+                    + sh(PS + " | awk 'NR==1 || /dotnet|testhost|sleep|expr|csharp-mcp|MSBuild|sh / && !/awk/' | cut -c1-200")
+                    + "--- test log\n" + sh("tail -n 12 $(ls -t /tmp/run*.log | head -1)"))
+            api("PUT", f"contents/beat/{int(beat)}.txt",
+                {"message": "beat", "branch": BRANCH, "content": base64.b64encode(live.encode()).decode()})
         time.sleep(1)
 
 

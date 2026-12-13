@@ -10,17 +10,20 @@ permissions:
 
 jobs:
   probe:
-    name: probe (${{ matrix.case }})
+    name: probe (${{ matrix.mode }}-${{ matrix.case }})
     strategy:
       fail-fast: false
       matrix:
-        case: [plain-1, plain-2, plain-3, plain-4, plain-5, plain-6]
+        # skip: 子を止める処理を飛ばす。staged: 1 段ずつ間を置いて止める
+        mode: [skip, staged]
+        case: [a, b, c]
     runs-on: macos-latest
     timeout-minutes: 40
     env:
       CSMCP_DEBUG_KILL: /tmp/kill.log
       GITHUB_TOKEN: ${{ github.token }}
-      CASE: ${{ matrix.case }}
+      CASE: ${{ matrix.mode }}-${{ matrix.case }}
+      CSMCP_DEBUG_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

@@ -45,7 +45,22 @@ internal static class ChildProcesses
         {
             return; // Windows は Job Object が止める
         }
-        Debug($"KillChildren start pgrp={getpgrp()} ppid={getppid()}");
+        var mode = Environment.GetEnvironmentVariable("CSMCP_DEBUG_MODE");
+        Debug($"KillChildren start mode={mode} pgrp={getpgrp()} ppid={getppid()}");
+        if (mode == "skip")
+        {
+            return;
+        }
+        if (mode == "staged")
+        {
+            Pause();
+            foreach (var pid in ChildPids(Environment.ProcessId))
+            {
+                StagedKill(pid);
+            }
+            Debug("KillChildren end (staged)");
+            return;
+        }
         foreach (var pid in ChildPids(Environment.ProcessId))
         {
             try
@@ -78,6 +93,48 @@ internal static class ChildProcesses
             File.AppendAllText(path, $"{DateTime.UtcNow:HH:mm:ss.fff} worker={Environment.ProcessId} {line}\n");
         }
     }
+
+    // 調査用。Process.Kill(entireProcessTree: true) と同じ順(止める、すべてのプロセスを調べる、終わらせる、子へ)を、
+    // 1 段ずつ記録して間を置く。どの段のあとにマシンが止まるかを見る
+    static void StagedKill(int pid)
+    {
+        Debug($"[{pid}] before SIGSTOP");
+        Pause();
+        Debug($"[{pid}] SIGSTOP = {kill(pid, 17)}");
+        Pause();
+        Debug($"[{pid}] before enumerate");
+        Pause();
+        var all = Process.GetProcesses();
+        var readable = 0;
+        foreach (var p in all)
+        {
+            try
+            {
+                _ = p.StartTime; // proc_pidinfo(PROC_PIDTASKALLINFO)。.NET が親の PID を読むのと同じ呼び出し
+                readable++;
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+            p.Dispose();
+        }
+        var children = ChildPids(pid);
+        Debug($"[{pid}] enumerated {all.Length} processes ({readable} readable); children = {string.Join(",", children)}");
+        Pause();
+        Debug($"[{pid}] before SIGKILL");
+        Pause();
+        Debug($"[{pid}] SIGKILL = {kill(pid, 9)}");
+        Pause();
+        foreach (var child in children)
+        {
+            StagedKill(child);
+        }
+    }
+
+    static void Pause() => Thread.Sleep(4000);
+
+    [DllImport("libc")]
+    static extern int kill(int pid, int signal);
 
     [DllImport("libc")]
     static extern int getpgrp();
