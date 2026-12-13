@@ -1,0 +1,28 @@
+15:37:12
+{ 12.97 17.53 18.84 }
+System-wide memory free percentage: 79%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  525     1   525 ??       S      16:40 /System/Library/CoreServices/ReportCrash agent
+ 1015     1  1015 ??       S<     15:55 /bin/bash /opt/hca/start_hca.sh
+ 1993  1046  1015 ??       S<     15:19 /bin/bash -e /Users/runner/work/_temp/3ecf868d-4ba7-42e2-aca6-35671bdcc712.sh
+ 1994  1993  1015 ??       S<     15:19 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1996  1994  1996 ??       S<s    15:19 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1996  1996 ??       S<     15:19 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+21728  1994  1015 ??       S<     01:27 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+21732 21728  1015 ??       S<     01:26 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+21733 21732  1015 ??       R<     01:26 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+23784 21733  1015 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+23785 21733  1015 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+--- test log
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file name changed in case only") [137 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file moved to another project") [106 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project reference removed") [164 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "broken csproj added") [114 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file shared by two projects") [109 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file moved to another project and edited") [164 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "nullable") [223 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FailedReloadKeepsThePreviousProjects [5 s]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project reference to a missing project") [188 ms]
