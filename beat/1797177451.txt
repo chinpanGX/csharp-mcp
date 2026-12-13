@@ -1,0 +1,32 @@
+15:57:31
+{ 14.35 27.33 19.65 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  527     1   527 ??       S      09:01 /System/Library/CoreServices/ReportCrash agent
+ 1021     1  1021 ??       S<     08:08 /bin/bash /opt/hca/start_hca.sh
+ 1838     1  1021 ??       S<     07:45 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1865  1838  1021 ??       S<     07:40 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1989  1049  1021 ??       S<     07:34 /bin/bash -e /Users/runner/work/_temp/22d4ea0e-dd49-4068-b0bc-c82f9f8c4ab6.sh
+ 1990  1989  1021 ??       S<     07:33 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1994  1990  1994 ??       S<s    07:33 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1995  1994  1994 ??       S<     07:33 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+11786  1990  1021 ??       S<     00:17 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+11793 11786  1021 ??       S<     00:17 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+11794 11793  1021 ??       R<     00:17 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+12041 11794  1021 ??       R<     00:04 dotnet restore DotnetProbe.slnx
+12049 11794  1021 ??       R<     00:03 dotnet restore DotnetProbe.slnx
+12059 12049  1021 ??       R<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+12060 12049  1021 ??       R<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+   at System.IO.Enumeration.FileSystemEnumerator`1.CreateDirectoryHandle(String path, Boolean ignoreNotFound)
+   at System.IO.Enumeration.FileSystemEnumerator`1.Init()
+   at System.IO.Enumeration.FileSystemEnumerable`1..ctor(String directory, FindTransform transform, EnumerationOptions options, Boolean isNormalized, String expression)
+   at System.IO.Enumeration.FileSystemEnumerableFactory.UserFiles(String directory, String expression, EnumerationOptions options)
+   at System.IO.Directory.InternalEnumeratePaths(String path, String searchPattern, SearchTarget searchTarget, EnumerationOptions enumerationOptions)
+   at System.IO.Directory.GetFiles(String path, String searchPattern, EnumerationOptions enumerationOptions)
+   at CSharpMcp.Worker.WorkspaceHost.ReadCsprojs(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 396
+   at CSharpMcp.Worker.WorkspaceHost.Load(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 95
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass17_0.<UnityLoad>b__0(CancellationToken _) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 175
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass19_0.<EnqueueLoad>b__0() in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 252
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeListsTheSupportedKinds [20 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.DeletedFileLeavesAndNewFileOfAProjectThatRemovesItemsWaitsForAReload [6 s]
