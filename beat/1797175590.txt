@@ -1,0 +1,31 @@
+15:26:30
+{ 22.73 40.20 24.05 }
+System-wide memory free percentage: 75%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  562     1   562 ??       S      05:01 /System/Library/CoreServices/ReportCrash agent
+ 1008     1  1008 ??       S<     04:12 /bin/bash /opt/hca/start_hca.sh
+ 2030     1  1008 ??       S<     03:41 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2034  2030  1008 ??       S<     03:37 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2171  1044  1008 ??       S<     03:27 /bin/bash -e /Users/runner/work/_temp/c8f43d0c-02e2-4e85-bffd-df89c01b88f8.sh
+ 2172  2171  1008 ??       S<     03:27 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2173  2172  2173 ??       S<s    03:27 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2174  2173  2173 ??       S<     03:27 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 6471  2172  1008 ??       S<     00:10 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 6472     1  6472 ??       Ss     00:10 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+ 6517  6471  1008 ??       R<     00:09 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 6532  6517  1008 ??       R<     00:09 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 6557  6472  6472 ??       S      00:08 sleep 9
+ 6798  6532  1008 ??       R<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "no change") [83 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicProperty", kind: "writes", expected: True) [58 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "VirtualMethod", kind: "implementations", expected: True) [173 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "analyzer added") [284 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StructMethod", kind: "all", expected: True) [112 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "NestedMethod", kind: "all", expected: False) [69 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file added") [174 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "SealedClass.VirtualMethod", kind: "implementations", expected: False) [72 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "InterfaceMethod", kind: "implementations", expected: True) [29 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StructMethod", kind: "implementations", expected: False) [27 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "loose file registered in another project and edite"···) [101 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project removed") [147 ms]
