@@ -1,0 +1,64 @@
+# 調査用(このブランチだけ)。macOS の dotnet test が終わらない原因を調べる
+name: Debug macOS hang
+
+on:
+  push:
+    branches: ['debug/**']
+
+jobs:
+  probe:
+    name: probe (${{ matrix.case }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 子を止める処理を通るテストだけを、別のセッション(プロセスグループ)に入れて繰り返す
+          - case: exit-test-isolated
+            isolate: 1
+            count: 12
+            limit: 150
+            filter: FullyQualifiedName~BuildHostExitTests
+          # 同じテストを、CI と同じくランナーのプロセスグループのまま繰り返す
+          - case: exit-test-plain
+            isolate: 0
+            count: 12
+            limit: 150
+            filter: FullyQualifiedName~BuildHostExitTests
+          # それ以外のテストをすべて、CI と同じく繰り返す
+          - case: others-plain
+            isolate: 0
+            count: 5
+            limit: 420
+            filter: FullyQualifiedName!~BuildHostExitTests
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CSMCP_DEBUG_KILL: /tmp/kill.log
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: sw_vers; uname -a; sysctl -n hw.ncpu hw.memsize
+      - name: proc_listchildpids の返り値を確かめる
+        run: |
+          python3 - <<'EOF'
+          import ctypes, os, subprocess, time
+          lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+          def show(label):
+              buf = (ctypes.c_int * 64)()
+              n = lib.proc_listchildpids(os.getpid(), buf, ctypes.sizeof(buf))
+              print(label, "return =", n, "buffer[0..8] =", list(buf)[:8], flush=True)
+          show("no child:")
+          kids = [subprocess.Popen(["sleep", "30"]) for _ in range(3)]
+          show(f"3 children {[k.pid for k in kids]}:")
+          kids[0].kill(); time.sleep(0.5)
+          show("1 of 3 is a zombie:")
+          for k in kids: k.kill(); k.wait()
+          show("all reaped:")
+          EOF
+      - run: dotnet build worker/CSharpMcp.Worker.Tests -c Release
+      - name: 繰り返す
+        run: python3 .github/debug-watch.py ${{ matrix.count }} ${{ matrix.isolate }} ${{ matrix.limit }} dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --filter "${{ matrix.filter }}"

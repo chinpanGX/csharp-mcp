@@ -45,19 +45,48 @@ internal static class ChildProcesses
         {
             return; // Windows は Job Object が止める
         }
+        Debug($"KillChildren start pgrp={getpgrp()} ppid={getppid()}");
         foreach (var pid in ChildPids(Environment.ProcessId))
         {
             try
             {
+                Debug($"child pid={pid} pgid={getpgid(pid)}; GetProcessById");
                 using var child = Process.GetProcessById(pid);
+                Debug($"child pid={pid}; Kill(entireProcessTree)");
                 child.Kill(entireProcessTree: true);
+                Debug($"child pid={pid}; killed");
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
             {
                 // もう終わっている(子孫の一部を止められないと AggregateException)
+                Debug($"child pid={pid}; caught {e.GetType().Name}: {e.Message}");
+            }
+            catch (Exception e)
+            {
+                Debug($"child pid={pid}; UNCAUGHT {e}");
+                throw;
             }
         }
+        Debug("KillChildren end");
     }
+
+    // 調査用(このブランチだけ)。止まる前の行が残るように、1 行ごとに書く
+    static void Debug(string line)
+    {
+        if (Environment.GetEnvironmentVariable("CSMCP_DEBUG_KILL") is { } path)
+        {
+            File.AppendAllText(path, $"{DateTime.UtcNow:HH:mm:ss.fff} worker={Environment.ProcessId} {line}\n");
+        }
+    }
+
+    [DllImport("libc")]
+    static extern int getpgrp();
+
+    [DllImport("libc")]
+    static extern int getppid();
+
+    [DllImport("libc")]
+    static extern int getpgid(int pid);
 
     static int[] ChildPids(int parent)
     {
@@ -65,6 +94,7 @@ internal static class ChildProcesses
         {
             var buffer = new int[size];
             var count = proc_listchildpids(parent, buffer, size * sizeof(int));
+            Debug($"proc_listchildpids({parent}, size={size}) = {count}; buffer[0..8] = {string.Join(",", buffer[..8])}");
             if (count < 0)
             {
                 return [];
