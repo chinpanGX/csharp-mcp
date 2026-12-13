@@ -1,0 +1,30 @@
+15:26:38
+{ 11.34 24.03 19.51 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  551     1   551 ??       S      10:30 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     09:52 /bin/bash /opt/hca/start_hca.sh
+ 1835     1   991 ??       S<     09:25 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1887  1835   991 ??       S<     09:20 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1898  1021   991 ??       S<     09:16 /bin/bash -e /Users/runner/work/_temp/134ab18b-85a5-4961-a8c3-4b6cd60e6cf4.sh
+ 1900  1898   991 ??       S<     09:16 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1902  1900  1902 ??       S<s    09:15 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1903  1902  1902 ??       S<     09:15 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+12413  1900   991 ??       S<     01:54 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+12414 12413   991 ??       R<     01:53 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+12418 12414   991 ??       R<     01:53 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+14508 12418   991 ??       S<     00:33 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+15377 12418   991 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [5 s]
+[xUnit.net 00:01:52.54]     CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [FAIL]
+[xUnit.net 00:01:52.54]       the worker did not end
+[xUnit.net 00:01:52.54]       Stack Trace:
+[xUnit.net 00:01:52.54]         /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/BuildHostExitTests.cs(56,0): at CSharpMcp.Worker.Tests.BuildHostExitTests.AssertTheTargetEndsAfter(Action`1 stop)
+[xUnit.net 00:01:52.54]         --- End of stack trace from previous location ---
+  Failed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [33 s]
+  Error Message:
+   the worker did not end
+  Stack Trace:
+     at CSharpMcp.Worker.Tests.BuildHostExitTests.AssertTheTargetEndsAfter(Action`1 stop) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/BuildHostExitTests.cs:line 56
+--- End of stack trace from previous location ---
