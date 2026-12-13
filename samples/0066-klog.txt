@@ -1,0 +1,5 @@
+15:35:48.719 worker=20798 [20825] before enumerate
+15:35:52.782 worker=20798 proc_listchildpids(20825, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+15:35:52.783 worker=20798 [20825] enumerated 563 processes (308 readable); children = 
+15:35:56.795 worker=20798 [20825] before SIGKILL
+15:36:00.871 worker=20798 [20825] SIGKILL = -1
