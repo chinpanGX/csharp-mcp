@@ -1,0 +1,30 @@
+15:48:07
+{ 9.44 17.85 21.50 }
+System-wide memory free percentage: 74%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  519     1   519 ??       S      16:31 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     15:43 /bin/bash /opt/hca/start_hca.sh
+ 2027  1033   991 ??       S<     15:08 /bin/bash -e /Users/runner/work/_temp/aa9c58da-88fb-4455-956b-3d4eea4323fe.sh
+ 2028  2027   991 ??       S<     15:08 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2029  2028  2029 ??       S<s    15:08 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2031  2029  2029 ??       S<     15:07 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+18616     1 18616 ??       Ss     04:06 /System/Library/CoreServices/ReportCrash daemon
+21625  2028   991 ??       S<     02:13 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+21629 21625   991 ??       S<     02:12 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+21630 21629   991 ??       R<     02:12 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+25502 21630   991 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+25503 25502   991 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+25504 25502   991 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [120 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [119 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [75 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [177 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [115 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [380 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ReadFileThatDidNotChangeIsNotReadIntoTheSolutionAgain [8 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ChangingAFileOfSeveralTargetsUpdatesEveryTarget [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetWorksInAFileWithBomAndAnInvalidByte [4 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.CancellingTheLoadStopsADesignTimeBuildThatHangs [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ProjectsThatAreNotRestoredMakeTheLoadDegraded [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused [5 s]
