@@ -1,0 +1,9 @@
+15:35:12.031 worker=20798 KillChildren start mode=staged pgrp=1015 ppid=17810
+15:35:16.076 worker=20798 proc_listchildpids(20798, size=64) = 1; buffer[0..8] = 20803,0,0,0,0,0,0,0
+15:35:16.077 worker=20798 [20803] before SIGSTOP
+15:35:20.080 worker=20798 [20803] SIGSTOP = 0
+15:35:24.230 worker=20798 [20803] before enumerate
+15:35:28.270 worker=20798 proc_listchildpids(20803, size=64) = 1; buffer[0..8] = 20825,0,0,0,0,0,0,0
+15:35:28.271 worker=20798 [20803] enumerated 564 processes (311 readable); children = 20825
+15:35:32.414 worker=20798 [20803] before SIGKILL
+15:35:36.567 worker=20798 [20803] SIGKILL = 0
