@@ -1,0 +1,35 @@
+15:29:11
+{ 9.04 17.56 17.60 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  551     1   551 ??       S      13:10 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     12:32 /bin/bash /opt/hca/start_hca.sh
+ 1835     1   991 ??       S<     12:05 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1898  1021   991 ??       S<     11:56 /bin/bash -e /Users/runner/work/_temp/134ab18b-85a5-4961-a8c3-4b6cd60e6cf4.sh
+ 1900  1898   991 ??       S<     11:56 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1902  1900  1902 ??       S<s    11:55 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1903  1902  1902 ??       S<     11:55 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+18881     1 18881 ??       Ss     00:31 /System/Library/CoreServices/ReportCrash daemon
+19160  1900   991 ??       S<     00:24 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+19167 19160   991 ??       S<     00:24 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+19168 19167   991 ??       S<     00:24 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+19181 19168   991 ??       S<     00:22 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+19185 19181   991 ??       S<     00:22 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+19190 19185   991 ??       S<     00:21 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempnDbgts/tmpe5509900240f44d18d93909d25ec202a.exec.cmd
+19826     1 19826 ??       Ss     00:02 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+19898 19190   991 ??       S<     00:01 (sleep)
+19910 19826 19826 ??       S      00:01 sleep 10
+19915 19168   991 ??       R<     00:00 dotnet restore App/Inner/Inner.csproj
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.LoadsEveryProjectAndTargetOfTheSolution [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetFindsTheSymbolInAShiftJisFile [1 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GivesTheSameAnswerAsRoslyn [8 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [447 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [100 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetCountsMultibyteCharactersOfAUtf8FileWithoutBom [1 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.WideHierarchyFinishesInTime [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensSeveralProjectFilesEvenWhenOneReferencesAnother [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedNextToAProjectThatIncludesFilesFromOutsideItsFolderIsLeftToAReload [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
