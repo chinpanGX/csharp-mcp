@@ -1,0 +1,36 @@
+15:27:09
+{ 26.37 30.86 23.42 }
+System-wide memory free percentage: 75%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  548     1   548 ??       S      11:13 /System/Library/CoreServices/ReportCrash agent
+  992     1   992 ??       S<     10:29 /bin/bash /opt/hca/start_hca.sh
+ 1885     1   992 ??       S<     10:06 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1894  1885   992 ??       S<     10:01 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1979  1036   992 ??       S<     09:56 /bin/bash -e /Users/runner/work/_temp/9aa3e34c-76f9-44b9-ac6a-6653b5f9995d.sh
+ 1980  1979   992 ??       S<     09:56 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1981  1980  1981 ??       S<s    09:55 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1982  1981  1981 ??       S<     09:55 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+16049  1980   992 ??       S<     00:58 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+16057 16049   992 ??       S<     00:57 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+16061 16057   992 ??       R<     00:57 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16724     1 16724 ??       Ss     00:38 /System/Library/CoreServices/ReportCrash daemon
+17580     1   992 ??       S<     00:08 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+17662 17580   992 ??       S<     00:06 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempOFYuu0/tmp72917176302f4a09828992650f9038d3.exec.cmd
+17872 16061   992 ??       S<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+17879 17872   992 ??       S<     00:01 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempZ3IwZz/tmpe479cc5f03bc49f684e9e252aca1b363.exec.cmd
+17880 17879   992 ??       S<     00:01 sleep 1
+17885 16061   992 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+17888 17662   992 ??       S<     00:01 sleep 1
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [4 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [9 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects [23 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetInsideAMultibyteCharacterIsAnErrorOfTheRequest [4 s]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.MissingReferenceMakesTheWorkspaceDegraded [230 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.BrokenCsprojIsReportedAndOthersStillLoad [81 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.NoCsprojFails [3 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [214 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [97 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [59 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [10 s]
