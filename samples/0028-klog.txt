@@ -1,0 +1,4 @@
+15:23:50.624 worker=10807 KillChildren start mode=staged pgrp=991 ppid=8581
+15:23:54.700 worker=10807 proc_listchildpids(10807, size=64) = 1; buffer[0..8] = 10808,0,0,0,0,0,0,0
+15:23:54.701 worker=10807 [10808] before SIGSTOP
+15:23:58.795 worker=10807 [10808] SIGSTOP = 0
