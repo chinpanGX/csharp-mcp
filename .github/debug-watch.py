@@ -1,6 +1,7 @@
-"""調査用(このブランチだけ)。コマンドを繰り返し動かし、メモリとプロセスの状態を記録する。
+"""調査用(このブランチだけ)。コマンドを CI と同じ形で繰り返し動かす。
 
-ランナーごと落ちるとログが残らないので、記録は 15 秒ごとに、リポジトリの別のブランチにも書く。
+別のセッションに置いた見張り役が、1 秒ごとにプロセスの状態を見る。止まった(T)プロセスが 3 秒続いたら、
+直前の状態と記録をリポジトリの別のブランチに書き、止まったプロセスを再開させる(ランナーごと固まるとログが残らないため)。
 """
 import base64
 import json
@@ -8,17 +9,13 @@ import os
 import signal
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 
-count, isolate, limit = int(sys.argv[1]), sys.argv[2] == "1", int(sys.argv[3])
-command = sys.argv[4:]
-PS = "ps -axo pid,ppid,pgid,stat,rss,etime,command"
+PS = "ps -axo pid,ppid,pgid,tty,stat,etime,command"
 KILL_LOG = os.environ.get("CSMCP_DEBUG_KILL", "")
 REPO, TOKEN = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
 BRANCH = f"dbglog/{os.environ['GITHUB_RUN_ID']}-{os.environ['CASE']}"
-state = {"iter": -1, "log": "", "n": 0}
 
 
 def sh(line):
@@ -35,54 +32,64 @@ def api(method, path, body):
         print(f"api {path}: {e}", flush=True)
 
 
-def sample():
-    tail = sh(f"tail -n 12 {state['log']}") if state["log"] else ""
-    kill = sh(f"tail -n 8 {KILL_LOG}") if KILL_LOG and os.path.exists(KILL_LOG) else ""
-    return (
-        f"{time.strftime('%H:%M:%S')} iter={state['iter']} isolate={isolate}\n"
-        + sh("sysctl -n hw.ncpu hw.memsize vm.loadavg vm.swapusage; memory_pressure -Q | tail -1; vm_stat | sed -n 2,9p")
-        + "stopped(T): " + sh("ps -axo stat | grep -c T")
-        + sh(PS + " -m | head -14 | cut -c1-190")
-        + "--- stopped\n" + sh(PS + " | awk '$4 ~ /T/' | cut -c1-190")
-        + "--- test log\n" + tail + "--- kill log\n" + kill)
+def put(name, text):
+    print(f"##### {name}\n{text}", flush=True)
+    api("PUT", f"contents/samples/{name}.txt",
+        {"message": name, "branch": BRANCH, "content": base64.b64encode(text.encode()).decode()})
 
 
-def sampler():
+def stopped(snapshot):
+    return [line.split()[0] for line in snapshot.splitlines()[1:] if len(line.split()) > 4 and line.split()[4].startswith("T")]
+
+
+def rescue():
+    api("POST", "git/refs", {"ref": f"refs/heads/{BRANCH}", "sha": os.environ["GITHUB_SHA"]})
+    history, streak, n, beat = [], 0, 0, time.time()
+    put("0000-start", f"rescuer pid={os.getpid()} pgrp={os.getpgrp()}\n" + sh(PS + " | cut -c1-200"))
     while True:
-        text = sample()
-        state["n"] += 1
-        head = text.splitlines()
-        print("SAMPLE " + " | ".join(x.strip() for x in head[:6]), flush=True)
-        api("PUT", f"contents/samples/{state['n']:04d}.txt",
-            {"message": f"sample {state['n']}", "branch": BRANCH, "content": base64.b64encode(text.encode()).decode()})
-        time.sleep(15)
+        snapshot = time.strftime("%H:%M:%S") + "\n" + sh(PS + " | cut -c1-220")
+        history = (history + [snapshot])[-6:]
+        streak = streak + 1 if stopped(snapshot) else 0
+        if streak == 3:
+            n += 1
+            logs = sh("for f in /tmp/run*.log; do echo \"--- $f\"; tail -n 60 $f; done")
+            kill = open(KILL_LOG).read() if KILL_LOG and os.path.exists(KILL_LOG) else ""
+            put(f"{n:04d}-stopped", f"stopped pids: {stopped(snapshot)}\n\n" + "\n=====\n".join(history)
+                + "\n===== kill log\n" + kill + "\n===== test logs\n" + logs)
+            for pid in stopped(snapshot):
+                try:
+                    os.kill(int(pid), signal.SIGCONT)
+                except OSError as e:
+                    print(f"SIGCONT {pid}: {e}", flush=True)
+            put(f"{n:04d}-resumed", sh(PS + " | cut -c1-200"))
+            streak = 0
+        if time.time() - beat > 30:
+            beat = time.time()
+            api("PUT", f"contents/beat/{int(beat)}.txt", {"message": "beat", "branch": BRANCH, "content": ""})
+        time.sleep(1)
 
 
-api("POST", "git/refs", {"ref": f"refs/heads/{BRANCH}", "sha": os.environ["GITHUB_SHA"]})
-print(f"watcher pid={os.getpid()} pgrp={os.getpgrp()} isolate={isolate} branch={BRANCH}", flush=True)
-threading.Thread(target=sampler, daemon=True).start()
-hangs = 0
+if sys.argv[1] == "rescue":
+    rescue()
+
+count, limit, command = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3:]
+subprocess.Popen([sys.executable, __file__, "rescue"], start_new_session=True)
+print(f"watcher pid={os.getpid()} pgrp={os.getpgrp()} branch={BRANCH}", flush=True)
+time.sleep(5)
 for i in range(count):
     log = f"/tmp/run{i}.log"
-    state.update(iter=i, log=log)
     started = time.time()
     with open(log, "wb") as out:
-        p = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, start_new_session=isolate)
+        p = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
     print(f"=== iter {i}: started pid={p.pid} at {time.strftime('%H:%M:%S')}", flush=True)
     try:
         rc = p.wait(timeout=limit)
         print(f"=== iter {i}: rc={rc} {time.time() - started:.0f}s", flush=True)
     except subprocess.TimeoutExpired:
-        hangs += 1
-        print(f"=== iter {i}: HANG after {limit}s\n" + sample(), flush=True)
-        print(sh(PS + " | awk 'NR==1 || /dotnet|testhost|sleep|expr|csharp-mcp|MSBuild|Runner/' | cut -c1-200"), flush=True)
-        if isolate:
-            os.killpg(p.pid, signal.SIGKILL)
-        else:
-            p.kill()
+        print(f"=== iter {i}: HANG after {limit}s\n" + sh(PS + " | cut -c1-200"), flush=True)
+        p.kill()
         p.wait()
     print(sh(f"grep -E 'Passed!|Failed!|\\[FAIL\\]|error' {log} | tail -8"), flush=True)
     if KILL_LOG and os.path.exists(KILL_LOG):
         print("--- kill log\n" + open(KILL_LOG).read(), flush=True)
-        os.remove(KILL_LOG)
-print(f"hangs: {hangs}/{count}", flush=True)
+        os.rename(KILL_LOG, f"{KILL_LOG}.{i}")

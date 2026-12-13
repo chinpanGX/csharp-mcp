@@ -14,17 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # すべてのテストを、別のセッション(プロセスグループ)に入れて繰り返す
-          - { case: all-isolated-1, isolate: 1 }
-          - { case: all-isolated-2, isolate: 1 }
-          - { case: all-isolated-3, isolate: 1 }
-          # CI と同じく、ランナーのプロセスグループのまま繰り返す
-          - { case: all-plain-1, isolate: 0 }
-          - { case: all-plain-2, isolate: 0 }
-          - { case: all-plain-3, isolate: 0 }
+        case: [plain-1, plain-2, plain-3, plain-4, plain-5, plain-6]
     runs-on: macos-latest
-    timeout-minutes: 55
+    timeout-minutes: 30
     env:
       CSMCP_DEBUG_KILL: /tmp/kill.log
       GITHUB_TOKEN: ${{ github.token }}
@@ -39,4 +31,4 @@ jobs:
       - run: sw_vers; sysctl -n hw.ncpu hw.memsize
       - run: dotnet build worker/CSharpMcp.Worker.Tests -c Release
       - name: 繰り返す
-        run: python3 .github/debug-watch.py 6 ${{ matrix.isolate }} 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
+        run: python3 .github/debug-watch.py 3 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
