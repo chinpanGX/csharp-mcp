@@ -5,6 +5,9 @@ on:
   push:
     branches: ['debug/**']
 
+permissions:
+  contents: write # 記録を別のブランチに書く
+
 jobs:
   probe:
     name: probe (${{ matrix.case }})
@@ -12,28 +15,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 子を止める処理を通るテストだけを、別のセッション(プロセスグループ)に入れて繰り返す
-          - case: exit-test-isolated
-            isolate: 1
-            count: 12
-            limit: 150
-            filter: FullyQualifiedName~BuildHostExitTests
-          # 同じテストを、CI と同じくランナーのプロセスグループのまま繰り返す
-          - case: exit-test-plain
-            isolate: 0
-            count: 12
-            limit: 150
-            filter: FullyQualifiedName~BuildHostExitTests
-          # それ以外のテストをすべて、CI と同じく繰り返す
-          - case: others-plain
-            isolate: 0
-            count: 5
-            limit: 420
-            filter: FullyQualifiedName!~BuildHostExitTests
+          # すべてのテストを、別のセッション(プロセスグループ)に入れて繰り返す
+          - { case: all-isolated-1, isolate: 1 }
+          - { case: all-isolated-2, isolate: 1 }
+          - { case: all-isolated-3, isolate: 1 }
+          # CI と同じく、ランナーのプロセスグループのまま繰り返す
+          - { case: all-plain-1, isolate: 0 }
+          - { case: all-plain-2, isolate: 0 }
+          - { case: all-plain-3, isolate: 0 }
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       CSMCP_DEBUG_KILL: /tmp/kill.log
+      GITHUB_TOKEN: ${{ github.token }}
+      CASE: ${{ matrix.case }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -41,24 +36,7 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
-      - run: sw_vers; uname -a; sysctl -n hw.ncpu hw.memsize
-      - name: proc_listchildpids の返り値を確かめる
-        run: |
-          python3 - <<'EOF'
-          import ctypes, os, subprocess, time
-          lib = ctypes.CDLL("/usr/lib/libproc.dylib")
-          def show(label):
-              buf = (ctypes.c_int * 64)()
-              n = lib.proc_listchildpids(os.getpid(), buf, ctypes.sizeof(buf))
-              print(label, "return =", n, "buffer[0..8] =", list(buf)[:8], flush=True)
-          show("no child:")
-          kids = [subprocess.Popen(["sleep", "30"]) for _ in range(3)]
-          show(f"3 children {[k.pid for k in kids]}:")
-          kids[0].kill(); time.sleep(0.5)
-          show("1 of 3 is a zombie:")
-          for k in kids: k.kill(); k.wait()
-          show("all reaped:")
-          EOF
+      - run: sw_vers; sysctl -n hw.ncpu hw.memsize
       - run: dotnet build worker/CSharpMcp.Worker.Tests -c Release
       - name: 繰り返す
-        run: python3 .github/debug-watch.py ${{ matrix.count }} ${{ matrix.isolate }} ${{ matrix.limit }} dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --filter "${{ matrix.filter }}"
+        run: python3 .github/debug-watch.py 6 ${{ matrix.isolate }} 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
