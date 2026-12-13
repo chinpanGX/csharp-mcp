@@ -1,0 +1,6 @@
+15:21:19.880 worker=8015 proc_listchildpids(8080, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+15:21:19.880 worker=8015 [8080] enumerated 561 processes (309 readable); children = 
+15:21:23.996 worker=8015 [8080] before SIGKILL
+15:21:28.013 worker=8015 [8080] SIGKILL = -1
+15:21:32.029 worker=8015 KillChildren end (staged)
+15:21:38.345 worker=9899 KillChildren start mode=staged pgrp=1006 ppid=9233
