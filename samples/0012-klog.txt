@@ -1,0 +1,1 @@
+15:19:35.446 worker=3327 [3338] before SIGKILL
