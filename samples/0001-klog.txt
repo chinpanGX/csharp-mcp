@@ -1,0 +1,6 @@
+15:11:36.698 worker=2167 KillChildren start pgrp=1002 ppid=2152
+15:11:36.717 worker=2167 proc_listchildpids(2167, size=64) = 1; buffer[0..8] = 2184,0,0,0,0,0,0,0
+15:11:36.717 worker=2167 child pid=2184 pgid=1002; GetProcessById
+15:11:36.718 worker=2167 child pid=2184; Kill(entireProcessTree)
+15:11:36.815 worker=2167 child pid=2184; killed
+15:11:36.816 worker=2167 KillChildren end
