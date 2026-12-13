@@ -1,0 +1,22 @@
+15:22:05
+{ 67.93 39.69 16.72 }
+System-wide memory free percentage: 81%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  525     1   525 ??       S      01:34 /System/Library/CoreServices/ReportCrash agent
+ 1015     1  1015 ??       S<     00:49 /bin/bash /opt/hca/start_hca.sh
+ 1841     1  1015 ??       S<     00:28 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1850  1841  1015 ??       R<     00:22 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1993  1046  1015 ??       S<     00:13 /bin/bash -e /Users/runner/work/_temp/3ecf868d-4ba7-42e2-aca6-35671bdcc712.sh
+ 1994  1993  1015 ??       S<     00:13 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1996  1994  1996 ??       S<s    00:13 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1996  1996 ??       S<     00:13 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 2029  1994  1015 ??       S<     00:08 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2088  2029  1015 ??       S<     00:06 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 2095  2088  1015 ??       R<     00:05 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.22]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.39]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.46]   Starting:    CSharpMcp.Worker.Tests
