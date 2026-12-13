@@ -1,0 +1,33 @@
+15:50:34
+{ 18.20 28.83 23.14 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  526     1   526 ??       S      10:40 /System/Library/CoreServices/ReportCrash agent
+ 1004     1  1004 ??       S<     09:54 /bin/bash /opt/hca/start_hca.sh
+ 2017     1  1004 ??       S<     09:22 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2022  2017  1004 ??       S<     09:19 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2047  1043  1004 ??       S<     09:12 /bin/bash -e /Users/runner/work/_temp/181e751d-c943-4a10-b6d1-ebd3c252ad64.sh
+ 2058  2047  1004 ??       S<     09:12 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2103  2058  2103 ??       S<s    09:12 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2108  2103  2103 ??       S<     09:12 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+14363  2058  1004 ??       S<     01:10 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+14370 14363  1004 ??       S<     01:09 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+14371 14370  1004 ??       R<     01:09 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16177 14371  1004 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+16184 14371  1004 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+16185 14371  1004 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+16186 16177  1004 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+16187 16177  1004 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+Learn about SDK resolution:
+https://aka.ms/dotnet/sdk-not-found
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.<GetInstances>g__GetSdkFromGlobalSettings|5_2(String workingDirectory)
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.GetInstances(String workingDirectory, Boolean allowQueryAllRuntimes, Boolean allowAllDotnetLocations)+MoveNext()
+   at Microsoft.Build.Locator.MSBuildLocator.GetInstances(VisualStudioInstanceQueryOptions options)+MoveNext()
+   at System.Linq.Enumerable.IEnumerableWhereIterator`1.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.FirstOrDefault[TSource](IEnumerable`1 source)
+   at Microsoft.CodeAnalysis.MSBuild.NetCoreBuildHost.FindMSBuild(String projectOrSolutionFilePath, Boolean includeUnloadableInstances)
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.MissingSdkFailsTheLoadWithTheReason [1 s]
