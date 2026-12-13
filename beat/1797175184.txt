@@ -1,0 +1,37 @@
+15:19:44
+{ 16.82 12.76 6.17 }
+System-wide memory free percentage: 93%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  547     1   547 ??       S      04:03 /System/Library/CoreServices/ReportCrash agent
+ 1006     1  1006 ??       S<     03:38 /bin/bash /opt/hca/start_hca.sh
+ 1987     1  1006 ??       S<     02:56 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1994  1987  1006 ??       S<     02:53 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2002  1147  1006 ??       S<     02:51 /bin/bash -e /Users/runner/work/_temp/d02a226a-1cba-48e8-ab86-aee961503cda.sh
+ 2003  2002  1006 ??       S<     02:51 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2004  2003  2004 ??       S<s    02:50 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2005  2004  2004 ??       S<     02:50 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 6242  2003  1006 ??       S<     00:08 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 6243  6242  1006 ??       S<     00:08 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 6244  6243  1006 ??       R<     00:08 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 6249  6244  1006 ??       S<     00:08 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+ 6250  6249  1006 ??       S<     00:07 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+ 6253  6250  1006 ??       S<     00:07 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempj79Jvi/tmpcabb3bd2f27d40b4beb58847b2b2b850.exec.cmd
+ 6318  6244  1006 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+ 6319  6244  1006 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+ 6321  6318  1006 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 6322  6318  1006 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 6325  6253  1006 ??       S<     00:01 sleep 1
+ 6329  6244  1006 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.BrokenCsprojIsReportedAndOthersStillLoad [23 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.NoCsprojFails [< 1 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "thing", type: "public interface IThing", declaration: "void Dispose();", name: "Dispose") [170 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [195 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [33 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [31 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeAnswersAndReportsLoadingThenReady [70 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ReadingAChangedShiftJisFileAgainKeepsTheWorkspacesDecoding [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.FilesOfSeveralTargetsAreCountedOnce [1 s]
+csharp-mcp-worker: reloading because Tools/Added.cs was added where MSBuild must decide whether it is compiled
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.LoadsEveryProjectAndTargetOfTheSolution [1 s]
