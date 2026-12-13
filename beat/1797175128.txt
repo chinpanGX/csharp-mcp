@@ -1,0 +1,35 @@
+15:18:47
+{ 15.43 11.15 5.16 }
+System-wide memory free percentage: 93%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  547     1   547 ??       S      03:07 /System/Library/CoreServices/ReportCrash agent
+ 1006     1  1006 ??       S<     02:42 /bin/bash /opt/hca/start_hca.sh
+ 1987     1  1006 ??       S<     02:00 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1994  1987  1006 ??       S<     01:57 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2002  1147  1006 ??       S<     01:55 /bin/bash -e /Users/runner/work/_temp/d02a226a-1cba-48e8-ab86-aee961503cda.sh
+ 2003  2002  1006 ??       S<     01:55 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2004  2003  2004 ??       S<s    01:54 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2005  2004  2004 ??       S<     01:54 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 3394     1  1006 ??       S<     00:52 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+ 4693  2003  1006 ??       S<     00:05 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 4701  4693  1006 ??       S<     00:05 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 4702  4701  1006 ??       R<     00:05 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 4703  4702  1006 ??       S<     00:04 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+ 4707  4703  1006 ??       S<     00:04 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+ 4713  4707  1006 ??       S<     00:04 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempIksXhu/tmpcc86faa7f4a541869f7b5f0844f3b94a.exec.cmd
+ 4749  4702  1006 ??       S<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+ 4750  4702  1006 ??       R<     00:00 dotnet restore DotnetProbe.slnx
+ 4756  4713  1006 ??       S<     00:00 sleep 1
+--- test log
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "file moved to another folder") [47 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "csproj broken") [57 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "language version") [66 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.RecoversWhenDeletedCsprojsComeBack [26 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.OldCompilationsAreReleased [94 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UnreadableDllIsReadOnTheNextReload [61 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.PathInAnotherCaseUpdatesTheFile [18 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [3 s]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.MissingDllStaysReportedAfterAddingAFile [68 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.SeveralChangesInOneNotificationEqualAFreshLoad [40 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.AddedFileIsSearched [70 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.AddingAFileKeepsTheProjects [31 ms]
