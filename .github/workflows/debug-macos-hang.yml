@@ -14,9 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # skip: 子を止める処理を飛ばす。staged: 1 段ずつ間を置いて止める
-        mode: [skip, staged]
-        case: [a, b, c]
+        # 間を置かない 4 通り。stop: SIGSTOP を送る。enum: すべてのプロセスを調べる。fast: どちらもしない(SIGKILL だけ)
+        mode: [fast-stop-enum, fast-stop, fast-enum, fast]
+        case: [a, b]
     runs-on: macos-latest
     timeout-minutes: 40
     env:

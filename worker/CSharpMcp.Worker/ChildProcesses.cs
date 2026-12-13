@@ -51,6 +51,16 @@ internal static class ChildProcesses
         {
             return;
         }
+        if (mode is not null && mode.StartsWith("fast", StringComparison.Ordinal))
+        {
+            // 間を置かずに、止める(SIGSTOP)と、すべてのプロセスを調べる、のどちらが要るかを分けて確かめる
+            foreach (var pid in ChildPids(Environment.ProcessId))
+            {
+                FastKill(pid, stop: mode.Contains("stop", StringComparison.Ordinal), enumerate: mode.Contains("enum", StringComparison.Ordinal));
+            }
+            Debug($"KillChildren end ({mode})");
+            return;
+        }
         if (mode == "staged")
         {
             Pause();
@@ -129,6 +139,37 @@ internal static class ChildProcesses
         {
             StagedKill(child);
         }
+    }
+
+    static void FastKill(int pid, bool stop, bool enumerate)
+    {
+        var stopped = stop ? kill(pid, 17) : -2;
+        var count = enumerate ? EnumerateAll() : -1;
+        var children = ChildPids(pid);
+        var killed = kill(pid, 9);
+        Debug($"[{pid}] SIGSTOP = {stopped}; enumerated {count}; children = {string.Join(",", children)}; SIGKILL = {killed}");
+        foreach (var child in children)
+        {
+            FastKill(child, stop, enumerate);
+        }
+    }
+
+    // .NET が子を探すときと同じ呼び出し(すべてのプロセスの proc_pidinfo)
+    static int EnumerateAll()
+    {
+        var all = Process.GetProcesses();
+        foreach (var p in all)
+        {
+            try
+            {
+                _ = p.StartTime;
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+            p.Dispose();
+        }
+        return all.Length;
     }
 
     static void Pause() => Thread.Sleep(4000);
