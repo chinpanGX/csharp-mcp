@@ -1,0 +1,31 @@
+15:30:55
+{ 15.17 22.26 21.33 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  548     1   548 ??       S      14:59 /System/Library/CoreServices/ReportCrash agent
+  992     1   992 ??       S<     14:15 /bin/bash /opt/hca/start_hca.sh
+ 1885     1   992 ??       S<     13:52 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1979  1036   992 ??       S<     13:42 /bin/bash -e /Users/runner/work/_temp/9aa3e34c-76f9-44b9-ac6a-6653b5f9995d.sh
+ 1980  1979   992 ??       S<     13:42 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1981  1980  1981 ??       S<s    13:41 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1982  1981  1981 ??       S<     13:41 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+16724     1 16724 ??       Ss     04:24 /System/Library/CoreServices/ReportCrash daemon
+21101  1980   992 ??       S<     01:52 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+21108 21101   992 ??       S<     01:51 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+21109 21108   992 ??       R<     01:51 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+24521 21109   992 ??       R<     00:02 (dotnet)
+24532 21109   992 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+24533 21109   992 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.DeletedFileLeavesAndNewFileOfAProjectThatRemovesItemsWaitsForAReload [7 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatRemovesItemsIsLeftToAReload [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ReadFileThatDidNotChangeIsNotReadIntoTheSolutionAgain [4 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects [18 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileCreatedWhileTheProjectsWereLoadingIsNotTakenForARemovedFile [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.UnityReportsNothingAsNotSearched [88 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ChangingAFileOfSeveralTargetsUpdatesEveryTarget [6 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [9 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.MalformedLinesAreAnsweredAndTheLoopContinues [7 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.RequestBeforeInitializeIsNotReady [1 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatNoProjectCompilesDoesNotReloadEvenWhenAProjectIncludesFilesFromOutside [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetWorksInAFileWithBomAndAnInvalidByte [5 s]
