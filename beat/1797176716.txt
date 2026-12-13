@@ -1,0 +1,33 @@
+15:45:16
+{ 33.46 35.87 23.55 }
+System-wide memory free percentage: 75%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      07:51 /System/Library/CoreServices/ReportCrash agent
+ 1028     1  1028 ??       S<     06:57 /bin/bash /opt/hca/start_hca.sh
+ 1958     1  1028 ??       S<     06:26 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1994  1958  1028 ??       S<     06:22 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2106  1059  1028 ??       S<     06:13 /bin/bash -e /Users/runner/work/_temp/36fdb8c7-4861-4ce3-95e6-621ec5778140.sh
+ 2107  2106  1028 ??       S<     06:12 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2111  2107  2111 ??       S<s    06:12 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2112  2111  2111 ??       S<     06:12 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 9419  2107  1028 ??       S<     01:03 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 9423  9419  1028 ??       S<     01:02 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 9424  9423  1028 ??       R<     01:02 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+11003  9424  1028 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+11030  9424  1028 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+11035  9424  1028 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+11039 11035  1028 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+11040 11035  1028 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatUsesTheDefaultItemsIsAddedToEveryTargetWithoutReloading [9 s]
+csharp-mcp-worker: reloading because Tools/Added.cs was added where MSBuild must decide whether it is compiled
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.FileAddedToAProjectThatRemovesItemsMakesTheWorkerReload [10 s]
+csharp-mcp-worker: load failed: System.IO.DirectoryNotFoundException: Could not find a part of the path '/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-worker-FSJlb1'.
+   at System.IO.Enumeration.FileSystemEnumerator`1.CreateDirectoryHandle(String path, Boolean ignoreNotFound)
+   at System.IO.Enumeration.FileSystemEnumerator`1.Init()
+   at System.IO.Enumeration.FileSystemEnumerableFactory.UserFiles(String directory, String expression, EnumerationOptions options)
+   at System.IO.Directory.GetFiles(String path, String searchPattern, SearchOption searchOption)
+   at CSharpMcp.Worker.WorkspaceHost.ReadCsprojs(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 396
+   at CSharpMcp.Worker.WorkspaceHost.Load(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 95
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass17_0.<UnityLoad>b__0(CancellationToken _) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 175
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass19_0.<EnqueueLoad>b__0() in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 252
