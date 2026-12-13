@@ -1,0 +1,21 @@
+15:38:18
+{ 9.20 15.79 18.10 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  525     1   525 ??       S      17:46 /System/Library/CoreServices/ReportCrash agent
+ 1015     1  1015 ??       S<     17:01 /bin/bash /opt/hca/start_hca.sh
+ 1996     1  1996 ??       S<s    16:25 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1996  1996 ??       S<     16:25 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+--- test log
+  Error Message:
+   the worker did not end
+  Stack Trace:
+     at CSharpMcp.Worker.Tests.BuildHostExitTests.AssertTheTargetEndsAfter(Action`1 stop) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/BuildHostExitTests.cs:line 56
+--- End of stack trace from previous location ---
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [< 1 ms]
+
+Test Run Failed.
+Total tests: 219
+     Passed: 218
+     Failed: 1
+ Total time: 2.3334 Minutes
