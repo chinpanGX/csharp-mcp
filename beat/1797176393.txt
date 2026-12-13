@@ -1,0 +1,30 @@
+15:39:53
+{ 31.88 33.28 22.52 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  547     1   547 ??       S      08:15 /System/Library/CoreServices/ReportCrash agent
+ 1011     1  1011 ??       S<     07:30 /bin/bash /opt/hca/start_hca.sh
+ 1873     1  1011 ??       S<     07:04 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1881  1873  1011 ??       S<     06:59 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2020  1043  1011 ??       S<     06:54 /bin/bash -e /Users/runner/work/_temp/1f010e5b-fc42-4683-92ee-a84b877b8f6a.sh
+ 2021  2020  1011 ??       S<     06:54 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2024  2021  2024 ??       S<s    06:53 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2025  2024  2024 ??       S<     06:53 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 8627  2021  1011 ??       S<     02:11 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 8634  8627  1011 ??       S<     02:10 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 8635  8634  1011 ??       R<     02:10 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+12113  8635  1011 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+12121  8635  1011 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "csproj broken") [81 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "language version") [95 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.RecoversWhenDeletedCsprojsComeBack [33 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.OldCompilationsAreReleased [108 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UnreadableDllIsReadOnTheNextReload [68 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.PathInAnotherCaseUpdatesTheFile [24 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.MissingDllStaysReportedAfterAddingAFile [32 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.SeveralChangesInOneNotificationEqualAFreshLoad [50 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensSeveralProjectFilesEvenWhenOneReferencesAnother [2 s]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.AddedFileIsSearched [143 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.AddingAFileKeepsTheProjects [49 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReplacedDllIsReadAgain [218 ms]
