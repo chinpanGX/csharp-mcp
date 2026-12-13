@@ -1,0 +1,35 @@
+15:49:28
+{ 12.79 23.30 21.09 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      12:03 /System/Library/CoreServices/ReportCrash agent
+ 1028     1  1028 ??       S<     11:09 /bin/bash /opt/hca/start_hca.sh
+ 1958     1  1028 ??       S<     10:38 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2106  1059  1028 ??       S<     10:25 /bin/bash -e /Users/runner/work/_temp/36fdb8c7-4861-4ce3-95e6-621ec5778140.sh
+ 2107  2106  1028 ??       S<     10:24 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2111  2107  2111 ??       S<s    10:24 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2112  2111  2111 ??       S<     10:24 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+14777     1 14777 ??       Ss     02:00 /System/Library/CoreServices/ReportCrash daemon
+17282  2107  1028 ??       S<     00:30 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17283 17282  1028 ??       S<     00:30 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17284 17283  1028 ??       R<     00:29 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+17983 17284  1028 ??       R<     00:03 dotnet restore DotnetProbe.slnx
+18140 17983  1028 ??       R<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+18141 17983  1028 ??       R<     00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+18209 17284  1028 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+18210     1 18210 ??       Ss     00:02 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+18285 17284  1028 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+18296 18210 18210 ??       S      00:00 sleep 9
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "IThing", kind: "implementations", expected: True) [22 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "local", kind: "all", expected: False) [22 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicClass", kind: "implementations", expected: True) [20 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PrivateStruct", kind: "all", expected: False) [29 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StaticMethod", kind: "all", expected: True) [21 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [12 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [16 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [13 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [19 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [15 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [15 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatRemovesItemsIsLeftToAReload [5 s]
