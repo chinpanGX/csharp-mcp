@@ -1,0 +1,6 @@
+15:19:35.446 worker=3327 [3338] before SIGKILL
+15:19:39.451 worker=3327 [3338] SIGKILL = -1
+15:19:43.499 worker=3327 KillChildren end (staged)
+15:19:59.985 worker=5072 KillChildren start mode=staged pgrp=991 ppid=4324
+15:20:04.063 worker=5072 proc_listchildpids(5072, size=64) = 1; buffer[0..8] = 5075,0,0,0,0,0,0,0
+15:20:04.064 worker=5072 [5075] before SIGSTOP
