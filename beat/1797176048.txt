@@ -1,0 +1,22 @@
+15:34:08
+{ 8.11 16.13 18.92 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  548     1   548 ??       S      18:12 /System/Library/CoreServices/ReportCrash agent
+  992     1   992 ??       S<     17:28 /bin/bash /opt/hca/start_hca.sh
+ 1981     1  1981 ??       S<s    16:54 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1982  1981  1981 ??       S<     16:54 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+16724     1 16724 ??       Ss     07:37 /System/Library/CoreServices/ReportCrash daemon
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.XamlRazorAndCshtmlFilesAreReportedAsNotSearched [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedOutsideEveryProjectFolderIsLeftToAReloadEvenWhenTheRootIsUnderADotFolder [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FilesUnderBinObjAndOutsideEveryProjectAreIgnored [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.SourceGeneratorOutputIsReportedAsNotSearched [5 s]
+[xUnit.net 00:02:26.66]   Finished:    CSharpMcp.Worker.Tests
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatTheProjectRemovesIsIgnored [8 s]
+
+Test Run Failed.
+Total tests: 219
+     Passed: 218
+     Failed: 1
+ Total time: 2.4527 Minutes
