@@ -1,0 +1,29 @@
+15:36:27
+{ 13.15 23.86 24.71 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  562     1   562 ??       S      14:59 /System/Library/CoreServices/ReportCrash agent
+ 1008     1  1008 ??       S<     14:10 /bin/bash /opt/hca/start_hca.sh
+ 2030     1  1008 ??       S<     13:39 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2171  1044  1008 ??       S<     13:25 /bin/bash -e /Users/runner/work/_temp/c8f43d0c-02e2-4e85-bffd-df89c01b88f8.sh
+ 2172  2171  1008 ??       S<     13:25 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2173  2172  2173 ??       S<s    13:25 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2174  2173  2173 ??       S<     13:25 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+21595  2172  1008 ??       S<     01:43 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+21602 21595  1008 ??       S<     01:42 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+21629 21602  1008 ??       R<     01:41 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+24316 21629  1008 ??       R<     00:05 (dotnet)
+24353 21629  1008 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [485 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [100 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.CancellingTheLoadStopsADesignTimeBuildThatHangs [3 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.WideHierarchyFinishesInTime [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedOutsideEveryProjectFolderIsLeftToAReloadEvenWhenTheRootIsUnderADotFolder [7 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ProjectsThatAreNotRestoredMakeTheLoadDegraded [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesInGeneratedFilesUnderObjAreLeftOutAndCounted [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused [7 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.SymbolThatOnlyOneTargetHasIsFoundInEitherBranchOfTheIf [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FilesUnderBinObjAndOutsideEveryProjectAreIgnored [10 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.OverrideInAProjectThatUsesOnlyTheOtherTargetIsFound [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [7 s]
