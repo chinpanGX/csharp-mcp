@@ -1,0 +1,29 @@
+15:33:33
+{ 62.84 53.71 24.14 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  519     1   519 ??       S      01:57 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     01:09 /bin/bash /opt/hca/start_hca.sh
+ 1864     1   991 ??       S<     00:45 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1868  1864   991 ??       S<     00:41 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2027  1033   991 ??       S<     00:34 /bin/bash -e /Users/runner/work/_temp/aa9c58da-88fb-4455-956b-3d4eea4323fe.sh
+ 2028  2027   991 ??       S<     00:34 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2029  2028  2029 ??       S<s    00:34 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2031  2029  2029 ??       S<     00:33 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 2063  2028   991 ??       S<     00:28 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2138  2063   991 ??       S<     00:27 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 2142  2138   991 ??       R<     00:27 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 2477  2142   991 ??       R<     00:04 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [45 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [24 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [86 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [220 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [252 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ChangeOfAFileThatIsNotSourceDoesNotLoseTheOtherChanges [11 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ReadingAChangedShiftJisFileAgainKeepsTheWorkspacesDecoding [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.DeletedFileLeavesAndNewFileOfAProjectThatRemovesItemsWaitsForAReload [7 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.FilesOfSeveralTargetsAreCountedOnce [2 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GivesTheSameAnswerAsRoslyn [16 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [550 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [236 ms]
