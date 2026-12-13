@@ -1,0 +1,25 @@
+15:49:07
+{ 11.34 23.79 21.21 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      11:42 /System/Library/CoreServices/ReportCrash agent
+ 1028     1  1028 ??       S<     10:48 /bin/bash /opt/hca/start_hca.sh
+ 1958     1  1028 ??       R<     10:17 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2106  1059  1028 ??       S<     10:04 /bin/bash -e /Users/runner/work/_temp/36fdb8c7-4861-4ce3-95e6-621ec5778140.sh
+ 2107  2106  1028 ??       S<     10:03 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2111  2107  2111 ??       S<s    10:03 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2112  2111  2111 ??       S<     10:03 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+14777     1 14777 ??       Ss     01:39 /System/Library/CoreServices/ReportCrash daemon
+17282  2107  1028 ??       S<     00:09 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17283 17282  1028 ??       S<     00:09 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17284 17283  1028 ??       R<     00:08 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+17564 17284  1028 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+17572 17284  1028 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.10]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.17]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.21]   Starting:    CSharpMcp.Worker.Tests
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.UnityHasNoProjectsDescription [1 s]
