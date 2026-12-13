@@ -44,7 +44,7 @@ def stopped(snapshot):
 
 def rescue():
     api("POST", "git/refs", {"ref": f"refs/heads/{BRANCH}", "sha": os.environ["GITHUB_SHA"]})
-    history, streak, n, beat = [], 0, 0, time.time()
+    history, streak, n, beat, kill_size, gone = [], 0, 0, time.time(), 0, False
     put("0000-start", f"rescuer pid={os.getpid()} pgrp={os.getpgrp()}\n" + sh(PS + " | cut -c1-200"))
     while True:
         snapshot = time.strftime("%H:%M:%S") + "\n" + sh(PS + " | cut -c1-220")
@@ -63,6 +63,17 @@ def rescue():
                     print(f"SIGCONT {pid}: {e}", flush=True)
             put(f"{n:04d}-resumed", sh(PS + " | cut -c1-200"))
             streak = 0
+        # 子を止める処理の記録は、増えるたびに外へ書く(直後にマシンごと止まっても残るように)
+        size = os.path.getsize(KILL_LOG) if KILL_LOG and os.path.exists(KILL_LOG) else 0
+        if size != kill_size:
+            kill_size = size
+            if size:
+                n += 1
+                put(f"{n:04d}-klog", sh(f"tail -n 40 {KILL_LOG}"))
+        if "Runner.Listener" not in snapshot and not gone:
+            gone = True
+            n += 1
+            put(f"{n:04d}-runner-gone", "\n=====\n".join(history))
         if time.time() - beat > 30:
             beat = time.time()
             api("PUT", f"contents/beat/{int(beat)}.txt", {"message": "beat", "branch": BRANCH, "content": ""})
@@ -73,7 +84,8 @@ if sys.argv[1] == "rescue":
     rescue()
 
 count, limit, command = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3:]
-subprocess.Popen([sys.executable, __file__, "rescue"], start_new_session=True)
+# root で動かす。利用者のプロセスすべてに届くシグナル(kill(-1))でも、見張り役は止まらない
+subprocess.Popen(["sudo", "-E", sys.executable, __file__, "rescue"], start_new_session=True)
 print(f"watcher pid={os.getpid()} pgrp={os.getpgrp()} branch={BRANCH}", flush=True)
 time.sleep(5)
 for i in range(count):
@@ -92,4 +104,4 @@ for i in range(count):
     print(sh(f"grep -E 'Passed!|Failed!|\\[FAIL\\]|error' {log} | tail -8"), flush=True)
     if KILL_LOG and os.path.exists(KILL_LOG):
         print("--- kill log\n" + open(KILL_LOG).read(), flush=True)
-        os.rename(KILL_LOG, f"{KILL_LOG}.{i}")
+        open(KILL_LOG, "w").close()
