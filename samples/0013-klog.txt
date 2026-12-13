@@ -1,0 +1,2 @@
+15:17:53.212 worker=2283 [2294] before SIGKILL
+15:17:57.221 worker=2283 [2294] SIGKILL = -1
