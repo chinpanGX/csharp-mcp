@@ -1,0 +1,30 @@
+15:42:45
+{ 16.22 29.93 25.86 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  519     1   519 ??       S      11:10 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     10:22 /bin/bash /opt/hca/start_hca.sh
+ 1864     1   991 ??       S<     09:58 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1868  1864   991 ??       S<     09:54 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2027  1033   991 ??       S<     09:47 /bin/bash -e /Users/runner/work/_temp/aa9c58da-88fb-4455-956b-3d4eea4323fe.sh
+ 2028  2027   991 ??       S<     09:47 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2029  2028  2029 ??       S<s    09:47 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2031  2029  2029 ??       S<     09:46 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+13395  2028   991 ??       S<     02:06 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+13402 13395   991 ??       S<     02:05 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+13403 13402   991 ??       R<     02:05 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16505 13403   991 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+16513 13403   991 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.SourceGeneratorOutputIsReportedAsNotSearched [7 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [4 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [< 1 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeAnswersAndReportsLoadingThenReady [144 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensSeveralProjectFilesEvenWhenOneReferencesAnother [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [2 s]
+csharp-mcp-worker: reloading because Tools/Added.cs was added where MSBuild must decide whether it is compiled
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatTheProjectRemovesIsIgnored [9 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.FileAddedToAProjectThatRemovesItemsMakesTheWorkerReload [9 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeListsTheSupportedKinds [7 ms]
