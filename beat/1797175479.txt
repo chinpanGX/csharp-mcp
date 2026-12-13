@@ -1,0 +1,32 @@
+15:24:39
+{ 30.99 31.33 21.04 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  551     1   551 ??       S      08:31 /System/Library/CoreServices/ReportCrash agent
+  991     1   991 ??       S<     07:53 /bin/bash /opt/hca/start_hca.sh
+ 1835     1   991 ??       S<     07:26 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1887  1835   991 ??       S<     07:21 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1898  1021   991 ??       S<     07:17 /bin/bash -e /Users/runner/work/_temp/134ab18b-85a5-4961-a8c3-4b6cd60e6cf4.sh
+ 1900  1898   991 ??       S<     07:17 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1902  1900  1902 ??       S<s    07:16 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1903  1902  1902 ??       S<     07:16 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 8573  1900   991 ??       S<     02:20 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 8580  8573   991 ??       S<     02:19 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 8581  8580   991 ??       S<     02:19 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+10807  8581   991 ??       S<     00:51 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+12006     1 12006 ??       Ss     00:08 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+12094 12006 12006 ??       S      00:07 sleep 10
+12357  8581   991 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.MethodGroupIsAReferenceNotACall [37 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnreadableFileFailsTheFirstLoad [64 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FlagsUnityMessagesAndSerializedFields [68 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FindsImplementationsOfAnInterface [54 ms]
+  Failed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [34 s]
+  Error Message:
+   the worker did not end
+  Stack Trace:
+     at CSharpMcp.Worker.Tests.BuildHostExitTests.AssertTheTargetEndsAfter(Action`1 stop) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/BuildHostExitTests.cs:line 56
+--- End of stack trace from previous location ---
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [< 1 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.FileAddedWhileReloadingDoesNotRestartTheBuildButIsDecidedAfterTheSwap [15 s]
