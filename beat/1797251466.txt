@@ -1,0 +1,19 @@
+12:31:06
+{ 12.34 24.95 27.99 }
+System-wide memory free percentage: 80%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       R      17:32 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     16:27 /bin/bash /opt/hca/start_hca.sh
+ 2114     1   989 ??       S<     15:38 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    15:37 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     15:37 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+26043  2114   989 ??       S<     00:05 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+26069 26043   989 ??       S<     00:03 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+26077 26069   989 ??       R<     00:03 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.15]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.34]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.42]   Starting:    CSharpMcp.Worker.Tests
