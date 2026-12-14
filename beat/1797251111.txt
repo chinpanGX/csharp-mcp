@@ -1,0 +1,27 @@
+12:25:10
+{ 13.49 24.88 19.49 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      11:21 /System/Library/CoreServices/ReportCrash agent
+ 1031     1  1031 ??       S<     10:33 /bin/bash /opt/hca/start_hca.sh
+ 1823     1  1031 ??       S<     10:09 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1947  1056  1031 ??       S<     10:01 /bin/bash -e /Users/runner/work/_temp/b4585de6-41c0-41be-be52-5ee20c7d00c9.sh
+ 1948  1947  1031 ??       S<     10:01 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1953  1948  1953 ??       S<s    10:00 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1954  1953  1953 ??       S<     10:00 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+11390  1948  1031 ??       S<     02:36 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+11397 11390  1031 ??       S<     02:35 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+11398 11397  1031 ??       S<     02:35 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.LoadsEveryProjectAndTargetOfTheSolution [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetFindsTheSymbolInAShiftJisFile [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetCountsMultibyteCharactersOfAUtf8FileWithoutBom [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensSeveralProjectFilesEvenWhenOneReferencesAnother [1 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects [13 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetInsideAMultibyteCharacterIsAnErrorOfTheRequest [2 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [8 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.MalformedLinesAreAnsweredAndTheLoopContinues [5 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.RequestBeforeInitializeIsNotReady [2 ms]
