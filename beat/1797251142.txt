@@ -1,0 +1,29 @@
+12:25:42
+{ 32.78 38.24 31.83 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      12:08 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     11:03 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     10:32 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1031   989 ??       S<     10:15 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     10:14 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    10:13 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     10:13 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+12676  2114   989 ??       S<     02:43 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+12683 12676   989 ??       S<     02:42 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+12684 12683   989 ??       R<     02:41 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16704 12684   989 ??       R<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+16855     1 16855 ??       Ss     00:01 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+--- test log
+   at System.IO.Enumeration.FileSystemEnumerable`1..ctor(String directory, FindTransform transform, EnumerationOptions options, Boolean isNormalized, String expression)
+   at System.IO.Enumeration.FileSystemEnumerableFactory.UserFiles(String directory, String expression, EnumerationOptions options)
+   at System.IO.Directory.InternalEnumeratePaths(String path, String searchPattern, SearchTarget searchTarget, EnumerationOptions enumerationOptions)
+   at System.IO.Directory.GetFiles(String path, String searchPattern, EnumerationOptions enumerationOptions)
+   at CSharpMcp.Worker.WorkspaceHost.ReadCsprojs(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 396
+   at CSharpMcp.Worker.WorkspaceHost.Load(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 95
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass17_0.<UnityLoad>b__0(CancellationToken _) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 175
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass19_0.<EnqueueLoad>b__0() in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 252
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeListsTheSupportedKinds [23 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatTheProjectRemovesIsIgnored [12 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [5 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [1 ms]
