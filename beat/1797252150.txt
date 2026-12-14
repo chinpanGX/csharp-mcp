@@ -1,0 +1,35 @@
+12:42:30
+{ 31.30 30.59 19.83 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  524     1   524 ??       S       1      0   07:23 /System/Library/CoreServices/ReportCrash agent
+ 1001     1  1001 ??       S<     -6      0   06:37 /bin/bash /opt/hca/start_hca.sh
+ 1869     1  1001 ??       S<     -6      0   06:11 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1876  1869  1001 ??       S<     -6      0   06:07 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2151  1033  1001 ??       S<     -6      0   05:53 /bin/bash -e /Users/runner/work/_temp/b5bf01bf-2288-4843-b1ca-6f28cd6415d5.sh
+ 2152  2151  1001 ??       S<     -6      0   05:53 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2156  2152  2156 ??       S<s     0      0   05:53 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2157  2156  2156 ??       S<      0      0   05:53 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 9312  2152  1001 ??       S<     -6      0   01:01 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 9319  9312  1001 ??       S<     -6      0   01:00 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 9320  9319  1001 ??       R<     -6      0   01:00 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+10911     1 10911 ??       Ss      0      0   00:06 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+10999 10911 10911 ??       S       0      0   00:04 sleep 9
+11008  9320  1001 ??       R<     -6      0   00:03 dotnet restore DotnetProbe.slnx
+11016  9320  1001 ??       R<     -6      0   00:02 dotnet restore DotnetProbe.slnx
+11021 11008  1001 ??       S<     -6      0   00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+11022 11008  1001 ??       R<     -6      0   00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+11027  9320  1001 ??       R<     -6      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ChangesThatArriveWhileReloadingAreKeptAfterTheSwap [16 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetWorksInAFileWithBomAndAnInvalidByte [7 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.CancellingTheLoadStopsADesignTimeBuildThatHangs [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetInsideAMultibyteCharacterIsAnErrorOfTheRequest [3 s]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.MissingReferenceMakesTheWorkspaceDegraded [70 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.BrokenCsprojIsReportedAndOthersStillLoad [56 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.NoCsprojFails [1 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [164 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [46 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [117 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ProjectsThatAreNotRestoredMakeTheLoadDegraded [2 s]
