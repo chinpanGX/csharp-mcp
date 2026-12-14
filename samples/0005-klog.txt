@@ -1,0 +1,11 @@
+12:57:46.605 worker=3971 KillChildren start mode=fast pgrp=1027 ppid=3765
+12:57:48.025 worker=3971 put 3971-1-before: 201
+12:57:48.028 worker=3971 proc_listchildpids(3971, size=64) = 1; buffer[0..8] = 3976,0,0,0,0,0,0,0
+12:57:48.028 worker=3971 proc_listchildpids(3976, size=64) = 1; buffer[0..8] = 3985,0,0,0,0,0,0,0
+12:57:48.030 worker=3971 [3976] SIGSTOP = -2; enumerated -1; children = 3985; SIGKILL = 0
+12:57:48.030 worker=3971 proc_listchildpids(3985, size=64) = 1; buffer[0..8] = 4002,0,0,0,0,0,0,0
+12:57:48.030 worker=3971 [3985] SIGSTOP = -2; enumerated -1; children = 4002; SIGKILL = 0
+12:57:48.030 worker=3971 proc_listchildpids(4002, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+12:57:48.030 worker=3971 [4002] SIGSTOP = -2; enumerated -1; children = ; SIGKILL = 0
+12:57:49.990 worker=3971 put 3971-2-after: 201
+12:57:49.990 worker=3971 KillChildren end (fast)
