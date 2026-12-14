@@ -1,0 +1,33 @@
+12:32:20
+{ 50.22 38.57 16.98 }
+System-wide memory free percentage: 80%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  530     1   530 ??       S       1      0   01:53 /System/Library/CoreServices/ReportCrash agent
+ 1012     1  1012 ??       S<      0      0   01:08 /bin/bash /opt/hca/start_hca.sh
+ 1884     1  1012 ??       S<      0      0   00:42 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1967  1884  1012 ??       S<      0      0   00:37 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2154  1042  1012 ??       S<      0      0   00:24 /bin/bash -e /Users/runner/work/_temp/90aaf6f7-994f-41ce-8b35-a58cd9ceb683.sh
+ 2155  2154  1012 ??       S<      0      0   00:24 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2156  2155  2156 ??       S<s     0      0   00:24 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2157  2156  2156 ??       S<      0      0   00:24 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2171  2155  1012 ??       S<      0      0   00:19 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2177  2171  1012 ??       R<      0      0   00:18 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 2178  2177  1012 ??       R<      0      0   00:18 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 2446  2178  1012 ??       R<      0      0   00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 2450  2178  1012 ??       R<      0      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 2451  2178  1012 ??       S<      0      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 2455  2451  1012 ??       S<      0      0   00:00 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempcqrhhl/tmp7307b42b96814ecb9eda283ac8a19a8c.exec.cmd
+ 2456  2455  1012 ??       S<      0      0   00:00 sleep 1
+--- test log
+[xUnit.net 00:00:00.23]   Starting:    CSharpMcp.Worker.Tests
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.UnityHasNoProjectsDescription [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ReadingAChangedShiftJisFileAgainKeepsTheWorkspacesDecoding [3 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [5 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesInGeneratedFilesUnderObjAreLeftOutAndCounted [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.FilesOfSeveralTargetsAreCountedOnce [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.SymbolThatOnlyOneTargetHasIsFoundInEitherBranchOfTheIf [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.LoadsEveryProjectAndTargetOfTheSolution [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.OverrideInAProjectThatUsesOnlyTheOtherTargetIsFound [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetFindsTheSymbolInAShiftJisFile [1 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesOutsideTheRootAreLeftOutAndCounted [1 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetCountsMultibyteCharactersOfAUtf8FileWithoutBom [1 s]
