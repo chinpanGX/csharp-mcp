@@ -1,0 +1,32 @@
+12:26:59
+{ 31.22 36.25 31.63 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      13:25 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     12:20 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     11:49 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1031   989 ??       S<     11:32 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     11:31 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    11:30 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     11:30 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+17830  2114   989 ??       S<     00:42 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17940 17830   989 ??       S<     00:41 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17974 17940   989 ??       R<     00:40 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+18841     1 18841 ??       Ss     00:07 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+18925 18841 18841 ??       S      00:05 sleep 9
+19189 17974   989 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+19193 17974   989 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+19202 17974   989 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnreadableFileFailsTheFirstLoad [106 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FlagsUnityMessagesAndSerializedFields [144 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FindsImplementationsOfAnInterface [111 ms]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesInGeneratedFilesUnderObjAreLeftOutAndCounted [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedUnderANestedProjectIsAddedToTheParentToo [16 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ChangesThatArriveWhileReloadingAreKeptAfterTheSwap [16 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.SymbolThatOnlyOneTargetHasIsFoundInEitherBranchOfTheIf [3 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.OverrideInAProjectThatUsesOnlyTheOtherTargetIsFound [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.ReferencesOutsideTheRootAreLeftOutAndCounted [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatRemovesItemsIsLeftToAReload [8 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.CallsFilterAlsoFindsCallsThroughTheOtherTarget [2 s]
+  Passed CSharpMcp.Worker.Tests.MultiTargetReferenceTests.CallThatResolvesToADifferentOverloadInEachTargetFindsBoth [4 s]
