@@ -1,0 +1,30 @@
+12:23:13
+{ 35.52 43.77 32.37 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      09:39 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     08:34 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     08:03 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1988  1937   989 ??       S<     07:58 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2112  1031   989 ??       S<     07:46 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     07:45 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    07:44 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     07:44 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+12676  2114   989 ??       R<     00:14 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+12683 12676   989 ??       S<     00:13 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+12684 12683   989 ??       R<     00:12 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+12709 12684   989 ??       R<     00:11 dotnet restore DotnetProbe.slnx
+12995 12684   989 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "IThing", kind: "implementations", expected: True) [131 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "local", kind: "all", expected: False) [122 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicClass", kind: "implementations", expected: True) [30 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PrivateStruct", kind: "all", expected: False) [47 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StaticMethod", kind: "all", expected: True) [40 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [49 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [1 s]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [81 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [116 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [115 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [105 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "model", type: "public class Model", declaration: "PropertyChangedEventHandler PropertyChanged", name: "PropertyChanged") [4 s]
