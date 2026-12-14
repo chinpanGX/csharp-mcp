@@ -1,0 +1,32 @@
+12:27:14
+{ 12.90 24.52 23.80 }
+System-wide memory free percentage: 75%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  546     1   546 ??       S      13:31 /System/Library/CoreServices/ReportCrash agent
+ 1018     1  1018 ??       S<     12:36 /bin/bash /opt/hca/start_hca.sh
+ 1911     1  1018 ??       S<     12:09 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1054  1018 ??       S<     11:52 /bin/bash -e /Users/runner/work/_temp/9487b57d-9f29-4786-8403-a591b10dd66d.sh
+ 2117  2112  1018 ??       S<     11:52 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2117  2119 ??       S<s    11:52 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     11:51 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+17044  2117  1018 ??       S<     02:01 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17049 17044  1018 ??       S<     02:01 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17074 17049  1018 ??       R<     02:00 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+20160 17074  1018 ??       S<     00:05 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+20166 20160  1018 ??       S<     00:04 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempo4DXql/tmpf64dd11cdca34b6198c3b2b75c8d892a.exec.cmd
+20171 17074  1018 ??       R<     00:04 (dotnet)
+20188 17074  1018 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+20215 20166  1018 ??       R<     00:01 sleep 1
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "InternalClass", kind: "all", expected: True) [17 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicStruct", kind: "implementations", expected: False) [177 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "IThing", kind: "implementations", expected: True) [231 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [6 s]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "local", kind: "all", expected: False) [686 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicClass", kind: "implementations", expected: True) [31 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PrivateStruct", kind: "all", expected: False) [34 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StaticMethod", kind: "all", expected: True) [40 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [139 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [29 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [45 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [535 ms]
