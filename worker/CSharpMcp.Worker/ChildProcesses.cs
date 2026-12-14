@@ -54,10 +54,13 @@ internal static class ChildProcesses
         if (mode is not null && mode.StartsWith("fast", StringComparison.Ordinal))
         {
             // 間を置かずに、止める(SIGSTOP)と、すべてのプロセスを調べる、のどちらが要るかを分けて確かめる
+            Put($"{Environment.ProcessId}-1-before", Ps());
             foreach (var pid in ChildPids(Environment.ProcessId))
             {
                 FastKill(pid, stop: mode.Contains("stop", StringComparison.Ordinal), enumerate: mode.Contains("enum", StringComparison.Ordinal));
             }
+            Thread.Sleep(500);
+            Put($"{Environment.ProcessId}-2-after", Ps());
             Debug($"KillChildren end ({mode})");
             return;
         }

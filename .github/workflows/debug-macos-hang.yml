@@ -14,10 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # default: 元のまま(.NET の Process.Kill(entireProcessTree: true))
-        # default-immune: 元のまま。ただしテストの前に、ランナーのグループで「launchd の子になったプロセス」を 1 つ終わらせておく
-        mode: [default, default-immune]
-        case: [a, b, c]
+        # fast: 修正の候補。子を自分でたどり、SIGSTOP を使わずに SIGKILL だけ送る
+        mode: [fast]
+        case: [a, b, c, d, e, f]
     runs-on: macos-latest
     timeout-minutes: 40
     env:
@@ -46,4 +45,4 @@ jobs:
           sleep 3
           ps -axo pid,ppid,pgid,sess,jobc,stat,command | awk 'NR==1 || /Runner|hca/' | cut -c1-150
       - name: 繰り返す
-        run: python3 .github/debug-watch.py 4 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
+        run: python3 .github/debug-watch.py 2 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
