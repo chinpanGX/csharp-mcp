@@ -1,0 +1,4 @@
+12:18:14.120 worker=5018 KillChildren start mode=default-put pgrp=1031 ppid=4502
+12:18:14.123 worker=5018 proc_listchildpids(5018, size=64) = 1; buffer[0..8] = 5026,0,0,0,0,0,0,0
+12:18:14.124 worker=5018 child pid=5026 pgid=1031; GetProcessById
+12:18:14.124 worker=5018 child pid=5026; Kill(entireProcessTree)
