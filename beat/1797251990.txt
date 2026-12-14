@@ -1,0 +1,35 @@
+12:39:50
+{ 22.88 30.95 22.25 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  506     1   506 ??       S       1      0   09:21 /System/Library/CoreServices/ReportCrash agent
+  984     1   984 ??       S<     -6      0   08:39 /bin/bash /opt/hca/start_hca.sh
+ 1876     1   984 ??       S<     -6      0   08:15 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1885  1876   984 ??       S<     -6      0   08:11 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2178  1019   984 ??       S<     -6      0   07:57 /bin/bash -e /Users/runner/work/_temp/a1036254-b022-43f3-a4b7-6ba967d8b55c.sh
+ 2179  2178   984 ??       S<     -6      0   07:57 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2184  2179  2184 ??       S<s     0      0   07:56 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2185  2184  2184 ??       S<      0      0   07:56 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+12936  2179   984 ??       S<     -6      0   00:49 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+12944 12936   984 ??       S<     -6      0   00:48 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+12945 12944   984 ??       R<     -6      0   00:48 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+14234 12945   984 ??       R<     -6      0   00:03 dotnet restore DotnetProbe.slnx
+14236 12945   984 ??       R<     -6      0   00:03 dotnet restore DotnetProbe.slnx
+14245 14234   984 ??       R<     -6      0   00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+14246 14234   984 ??       R<     -6      0   00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+14247 14236   984 ??       R<     -6      0   00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+14250 14236   984 ??       R<     -6      0   00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+14257 12945   984 ??       R<     -6      0   00:01 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatUsesTheDefaultItemsIsAddedToEveryTargetWithoutReloading [8 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetLoadSendsTheProjectsBeforeTheStatus [5 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.FindReferencesOverTheProtocol [129 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadReadsRegeneratedProjects [66 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"vb\"}", reason: "unknown kind") [12 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\",\"entries\":[\"A.sln\",\"B.cs"···, reason: "only entry") [10 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\",\"entries\":[]}", reason: "entries") [3 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeRejectsBadKindsAndEntries(extra: "{\"kind\":\"dotnet\"}", reason: "entries") [5 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.EndOfInputStopsTheLoop [1 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.UnityLoadSendsNoProjects [41 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [5 s]
