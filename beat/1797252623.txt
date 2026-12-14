@@ -1,0 +1,32 @@
+12:50:23
+{ 30.49 35.79 17.88 }
+System-wide memory free percentage: 80%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  518     1   518 ??       S       1      0   03:07 /System/Library/CoreServices/ReportCrash agent
+ 1022     1  1022 ??       S<     -1      0   02:12 /bin/bash /opt/hca/start_hca.sh
+ 1921     1  1022 ??       S<     -1      0   01:46 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1927  1921  1022 ??       S<     -1      0   01:42 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2068  1052  1022 ??       S<     -1      0   01:29 /bin/bash -e /Users/runner/work/_temp/a2de1d9a-648d-4fd1-acc3-0e62d27fc13e.sh
+ 2069  2068  1022 ??       S<     -1      0   01:29 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2070  2069  2070 ??       S<s     0      0   01:29 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2071  2070  2070 ??       S<      0      0   01:29 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2091  2069  1022 ??       S<     -1      0   01:24 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2100  2091  1022 ??       S<     -1      0   01:22 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 2107  2100  1022 ??       R<     -1      0   01:22 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 3428  2107  1022 ??       S<     -1      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 3429  2107  1022 ??       S<     -1      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 3437  3429  1022 ??       S<     -1      0   00:01 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempk3e2pM/tmpac0b7cd65cfc40d5b5957292a83ba362.exec.cmd
+ 3438  3437  1022 ??       S<     -1      0   00:01 sleep 1
+--- test log
+Install the [9.9.999] .NET SDK or update [/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-dotnet-2Y9a2V/global.json] to match an installed SDK.
+Learn about SDK resolution:
+https://aka.ms/dotnet/sdk-not-found
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.<GetInstances>g__GetSdkFromGlobalSettings|5_2(String workingDirectory)
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.GetInstances(String workingDirectory, Boolean allowQueryAllRuntimes, Boolean allowAllDotnetLocations)+MoveNext()
+   at Microsoft.Build.Locator.MSBuildLocator.GetInstances(VisualStudioInstanceQueryOptions options)+MoveNext()
+   at System.Linq.Enumerable.IEnumerableWhereIterator`1.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.FirstOrDefault[TSource](IEnumerable`1 source)
+   at Microsoft.CodeAnalysis.MSBuild.NetCoreBuildHost.FindMSBuild(String projectOrSolutionFilePath, Boolean includeUnloadableInstances)
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
