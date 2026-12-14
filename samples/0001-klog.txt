@@ -1,0 +1,4 @@
+12:32:06.806 worker=2331 KillChildren start mode=default-immune pgrp=984 ppid=2220
+12:32:06.810 worker=2331 proc_listchildpids(2331, size=64) = 1; buffer[0..8] = 2342,0,0,0,0,0,0,0
+12:32:06.810 worker=2331 child pid=2342 pgid=984; GetProcessById
+12:32:06.810 worker=2331 child pid=2342; Kill(entireProcessTree)
