@@ -1,0 +1,6 @@
+12:15:20.608 worker=2000 KillChildren start mode=default-put pgrp=1031 ppid=1984
+12:15:20.611 worker=2000 proc_listchildpids(2000, size=64) = 1; buffer[0..8] = 2001,0,0,0,0,0,0,0
+12:15:20.611 worker=2000 child pid=2001 pgid=1031; GetProcessById
+12:15:20.611 worker=2000 child pid=2001; Kill(entireProcessTree)
+12:15:22.094 worker=2000 put 2000-1-before: 201
+12:15:22.270 worker=2000 child pid=2001; killed
