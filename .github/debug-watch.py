@@ -13,7 +13,8 @@ import threading
 import time
 import urllib.request
 
-PS = "ps -axo pid,ppid,pgid,tty,stat,etime,command"
+# jobc: プロセスグループの「ジョブ制御に参加できるメンバーの数」(カーネルの pg_jobc)。sess: セッション
+PS = "ps -axo pid,ppid,pgid,tty,stat,jobc,sess,etime,command"
 KILL_LOG = os.environ.get("CSMCP_DEBUG_KILL", "")
 REPO, TOKEN = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
 BRANCH = f"dbglog/{os.environ['GITHUB_RUN_ID']}-{os.environ['CASE']}"

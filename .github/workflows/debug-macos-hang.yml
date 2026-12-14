@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # default: 元のまま(.NET の Process.Kill(entireProcessTree: true))。default-put: 元のままで、止める直前と直後をワーカーが外へ書く
-        # fast: 子を自分でたどり、SIGKILL だけ送る。netkill: 子を自分でたどり、.NET の Process.Kill() で終わらせる
-        mode: [default, default-put, fast, netkill]
-        case: [a, b]
+        # default: 元のまま(.NET の Process.Kill(entireProcessTree: true))
+        # default-immune: 元のまま。ただしテストの前に、ランナーのグループで「launchd の子になったプロセス」を 1 つ終わらせておく
+        mode: [default, default-immune]
+        case: [a, b, c]
     runs-on: macos-latest
     timeout-minutes: 40
     env:
@@ -25,7 +25,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       CASE: ${{ matrix.mode }}-${{ matrix.case }}
       CSMCP_DEBUG_MODE: ${{ matrix.mode }}
-      CSMCP_DEBUG_PUT: ${{ matrix.mode == 'default-put' && format('dbglog/{0}-{1}-{2}-w', github.run_id, matrix.mode, matrix.case) || '' }}
+      CSMCP_DEBUG_PUT: ${{ format('dbglog/{0}-{1}-{2}-w', github.run_id, matrix.mode, matrix.case) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -35,5 +35,15 @@ jobs:
             10.0.x
       - run: sw_vers; sysctl -n hw.ncpu hw.memsize
       - run: dotnet build worker/CSharpMcp.Worker.Tests -c Release
+      - name: 孤立したプロセスグループの扱いを、別のグループで再現する
+        run: python3 .github/debug-orphan.py
+      - name: ランナーのグループの jobc
+        run: ps -axo pid,ppid,pgid,sess,jobc,stat,command | awk 'NR==1 || $1==1 || /Runner|hca|MSBuild|VBCS/' | cut -c1-150
+      - name: 先に 1 つ、launchd の子になったプロセスを終わらせる
+        if: matrix.mode == 'default-immune'
+        run: |
+          (sleep 1 &)
+          sleep 3
+          ps -axo pid,ppid,pgid,sess,jobc,stat,command | awk 'NR==1 || /Runner|hca/' | cut -c1-150
       - name: 繰り返す
-        run: python3 .github/debug-watch.py 6 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"
+        run: python3 .github/debug-watch.py 4 420 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger "console;verbosity=normal"

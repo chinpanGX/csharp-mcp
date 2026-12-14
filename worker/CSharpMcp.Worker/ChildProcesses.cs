@@ -209,7 +209,7 @@ internal static class ChildProcesses
         {
             return "";
         }
-        using var ps = Process.Start(new ProcessStartInfo("ps", "-axo pid,ppid,pgid,stat,etime,command") { RedirectStandardOutput = true })!;
+        using var ps = Process.Start(new ProcessStartInfo("ps", "-axo pid,ppid,pgid,sess,jobc,stat,etime,command") { RedirectStandardOutput = true })!;
         var text = ps.StandardOutput.ReadToEnd();
         ps.WaitForExit();
         return text;
