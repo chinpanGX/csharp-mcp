@@ -1,0 +1,34 @@
+12:25:52
+{ 14.91 23.56 19.28 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      12:02 /System/Library/CoreServices/ReportCrash agent
+ 1031     1  1031 ??       S<     11:15 /bin/bash /opt/hca/start_hca.sh
+ 1823     1  1031 ??       S<     10:51 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1947  1056  1031 ??       S<     10:43 /bin/bash -e /Users/runner/work/_temp/b4585de6-41c0-41be-be52-5ee20c7d00c9.sh
+ 1948  1947  1031 ??       S<     10:43 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 1953  1948  1953 ??       S<s    10:42 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1954  1953  1953 ??       S<     10:42 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+14888  1948  1031 ??       S<     00:40 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+14895 14888  1031 ??       S<     00:39 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+14896 14895  1031 ??       R<     00:39 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+15628 14896  1031 ??       R<     00:06 dotnet restore DotnetProbe.slnx
+15636     1 15636 ??       Ss     00:04 /bin/bash /Library/Application Support/Veertu/Anka/addons/ankaupd.sh
+15667 14896  1031 ??       R<     00:04 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+15752 14896  1031 ??       R<     00:03 dotnet restore DotnetProbe.slnx
+15798 15636 15636 ??       S      00:03 sleep 10
+15892 15752  1031 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+15893 15752  1031 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ChangingAFileOfSeveralTargetsUpdatesEveryTarget [7 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [7 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [< 1 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.MissingReferenceMakesTheWorkspaceDegraded [129 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.BrokenCsprojIsReportedAndOthersStillLoad [75 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.NoCsprojFails [9 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [2 s]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [372 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [162 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [222 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeAnswersAndReportsLoadingThenReady [167 ms]
