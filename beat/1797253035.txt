@@ -1,0 +1,29 @@
+12:57:15
+{ 27.97 21.50 9.97 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  516     1   516 ??       S       1      0   02:39 /System/Library/CoreServices/ReportCrash agent
+ 1027     1  1027 ??       S<     -1      0   01:58 /bin/bash /opt/hca/start_hca.sh
+ 1834     1  1027 ??       S<     -1      0   01:36 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1838  1834  1027 ??       R<     -1      0   01:34 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1996  1053  1027 ??       S<     -1      0   01:26 /bin/bash -e /Users/runner/work/_temp/a4255088-030a-45c0-9f34-587f82eaa221.sh
+ 1997  1996  1027 ??       S<     -1      0   01:26 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 1998  1997  1998 ??       S<s     0      0   01:25 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1998  1998 ??       S<      0      0   01:25 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2034  1997  1027 ??       S<     -1      0   01:20 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2041  2034  1027 ??       S<     -1      0   01:20 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 2042  2041  1027 ??       R<     -1      0   01:20 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 3438  2042  1027 ??       R<     -1      0   00:02 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.NoCsprojFails [1 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.LoadsUnityStyleProjectsAndResolvesUnityEngine [46 ms]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.AppliesDefineConstantsAndLangVersion [33 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileCreatedWhileTheProjectsWereLoadingIsNotTakenForARemovedFile [4 s]
+  Passed CSharpMcp.Worker.Tests.WorkspaceLoaderTests.UnreadableReferenceIsReportedInsteadOfFailingTheLoad [27 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.UnityReportsNothingAsNotSearched [29 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects [12 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatNoProjectCompilesDoesNotReloadEvenWhenAProjectIncludesFilesFromOutside [3 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [5 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.MalformedLinesAreAnsweredAndTheLoopContinues [21 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.RequestBeforeInitializeIsNotReady [20 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatUsesTheDefaultItemsIsAddedToEveryTargetWithoutReloading [4 s]
