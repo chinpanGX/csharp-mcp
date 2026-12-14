@@ -1,0 +1,30 @@
+12:31:05
+{ 50.60 53.42 26.03 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  525     1   525 ??       S      02:58 /System/Library/CoreServices/ReportCrash agent
+ 1008     1  1008 ??       S<     02:03 /bin/bash /opt/hca/start_hca.sh
+ 1974     1  1008 ??       S<     01:34 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2047  1974  1008 ??       S<     01:30 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2189     1  1008 ??       S<     01:20 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2195  2189  2195 ??       S<s    01:19 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2196  2195  2195 ??       S<     01:19 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 2219  2189  1008 ??       S<     01:14 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2234  2219  1008 ??       S<     01:13 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 2235  2234  1008 ??       R<     01:12 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+ 3894  2235  1008 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+ 3905  2235  1008 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+ 3907  2235  1008 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+[xUnit.net 00:01:09.84]       Assert.Equal() Failure: Strings differ
+[xUnit.net 00:01:09.84]                  ↓ (pos 0)
+[xUnit.net 00:01:09.84]       Expected: "ready"
+[xUnit.net 00:01:09.84]       Actual:   "failed"
+[xUnit.net 00:01:09.84]                  ↑ (pos 0)
+[xUnit.net 00:01:09.84]       Stack Trace:
+[xUnit.net 00:01:09.84]         /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/DotnetFileChangeTests.cs(31,0): at CSharpMcp.Worker.Tests.DotnetFileChangeTests.Load(DotnetProbe p, String[] entries)
+[xUnit.net 00:01:09.84]         /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/DotnetFileChangeTests.cs(151,0): at CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatNoProjectCompilesDoesNotReloadEvenWhenAProjectIncludesFilesFromOutside()
+[xUnit.net 00:01:09.84]            at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+[xUnit.net 00:01:09.84]            at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+[xUnit.net 00:01:09.84]            at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[xUnit.net 00:01:09.84]            at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
