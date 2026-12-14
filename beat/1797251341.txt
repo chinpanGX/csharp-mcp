@@ -1,0 +1,35 @@
+12:29:01
+{ 10.74 19.94 22.06 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  546     1   546 ??       S      15:17 /System/Library/CoreServices/ReportCrash agent
+ 1018     1  1018 ??       S<     14:22 /bin/bash /opt/hca/start_hca.sh
+ 1911     1  1018 ??       S<     13:55 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1054  1018 ??       S<     13:38 /bin/bash -e /Users/runner/work/_temp/9487b57d-9f29-4786-8403-a591b10dd66d.sh
+ 2117  2112  1018 ??       S<     13:38 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2117  2119 ??       S<s    13:38 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     13:37 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+20765  2117  1018 ??       S<     01:30 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+20773 20765  1018 ??       S<     01:29 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+20774 20773  1018 ??       R<     01:28 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+22997 20774  1018 ??       R<     00:04 dotnet restore DotnetProbe.slnx
+23011 20774  1018 ??       S<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+23017 20774  1018 ??       R<     00:02 dotnet restore DotnetProbe.slnx
+23018 23011  1018 ??       S<     00:02 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempI2rD6R/tmpe9184797597e410d9f098b8f43f382fb.exec.cmd
+23020 20774  1018 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+23028 23017  1018 ??       S<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+23030 23017  1018 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+23033 23018  1018 ??       S<     00:01 sleep 1
+--- test log
+  Passed CSharpMcp.Worker.Tests.CrossAssemblyReferenceTests.OverrideOfADllMethodIncludesCallsToTheBaseMethod [94 ms]
+  Passed CSharpMcp.Worker.Tests.CrossAssemblyReferenceTests.InterfaceMemberIncludesCallsInProjectsThatOnlyReferenceTheImplementation [110 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.UnityHasNoProjectsDescription [37 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.XamlRazorAndCshtmlFilesAreReportedAsNotSearched [5 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ProjectsDescribeTargetsInTheOrderOfTheCsprojAndTheirSymbolsAndFiles [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedOutsideEveryProjectFolderIsLeftToAReloadEvenWhenTheRootIsUnderADotFolder [6 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.ReloadCancelsAReloadThatHangsWhileSearchesKeepUsingThePreviousProjects [16 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FilesUnderBinObjAndOutsideEveryProjectAreIgnored [7 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.DotnetKindLoadsTheEntriesAndReloadsThem [8 s]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.MalformedLinesAreAnsweredAndTheLoopContinues [5 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.RequestBeforeInitializeIsNotReady [2 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.ChangesThatArriveWhileReloadingAreKeptAfterTheSwap [13 s]
