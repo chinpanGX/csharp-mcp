@@ -1,0 +1,20 @@
+12:43:00
+{ 44.69 49.92 23.68 }
+System-wide memory free percentage: 82%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  507     1   507 ??       S       1      0   02:34 /System/Library/CoreServices/ReportCrash agent
+ 2154     1  2154 ??       S<s     0      0   00:56 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2155  2154  2154 ??       S<      0      0   00:56 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+--- test log
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "foo", type: "public class Foo", declaration: "public void Dispose() {}", name: "Dispose") [61 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "derived", type: "public class Derived", declaration: "public override void Dispose()", name: "Dispose") [107 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.CancellingTheLoadStopsADesignTimeBuildThatHangs [3 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "thing", type: "public interface IThing", declaration: "void Dispose();", name: "Dispose") [85 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ProjectsThatAreNotRestoredMakeTheLoadDegraded [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedNextToAProjectThatIncludesFilesFromOutsideItsFolderIsLeftToAReload [7 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.ByteOffsetIntoAFileThatChangedOnDiskBeforeTheChangeArrivedIsRefused [5 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GivesTheSameAnswerAsRoslyn [9 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [310 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [71 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.WideHierarchyFinishesInTime [675 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.FileThatComesBackAfterBeingDeletedIsFoundAgain [3 s]
