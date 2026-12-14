@@ -1,0 +1,32 @@
+12:27:20
+{ 32.76 36.29 31.75 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      13:46 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     12:41 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     12:10 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1031   989 ??       S<     11:53 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     11:52 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    11:51 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     11:51 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+17830  2114   989 ??       S<     01:03 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17940 17830   989 ??       S<     01:02 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17974 17940   989 ??       R<     01:01 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+19627 17974   989 ??       R<     00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+19636 17974   989 ??       S<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+19734 19636   989 ??       S<     00:00 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTempSEK6eW/tmpe1e7fe485f094fb8aa99d594331db97d.exec.cmd
+19736 19734   989 ??       S<     00:00 sleep 1
+19755 17974   989 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+csharp-mcp-worker: reloading because Tools/Added.cs was added where MSBuild must decide whether it is compiled
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.FileAddedToAProjectThatRemovesItemsMakesTheWorkerReload [13 s]
+csharp-mcp-worker: load failed: System.IO.DirectoryNotFoundException: Could not find a part of the path '/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-worker-gZrgFP'.
+   at System.IO.Enumeration.FileSystemEnumerator`1.CreateDirectoryHandle(String path, Boolean ignoreNotFound)
+   at System.IO.Enumeration.FileSystemEnumerator`1.Init()
+   at System.IO.Enumeration.FileSystemEnumerableFactory.UserFiles(String directory, String expression, EnumerationOptions options)
+   at System.IO.Directory.GetFiles(String path, String searchPattern, SearchOption searchOption)
+   at CSharpMcp.Worker.WorkspaceHost.ReadCsprojs(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 396
+   at CSharpMcp.Worker.WorkspaceHost.Load(String root) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkspaceHost.cs:line 95
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass17_0.<UnityLoad>b__0(CancellationToken _) in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 175
+   at CSharpMcp.Worker.WorkerServer.<>c__DisplayClass19_0.<EnqueueLoad>b__0() in /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker/WorkerServer.cs:line 252
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeListsTheSupportedKinds [10 ms]
