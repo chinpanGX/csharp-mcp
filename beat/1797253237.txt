@@ -1,0 +1,24 @@
+13:00:37
+{ 20.56 28.48 14.26 }
+System-wide memory free percentage: 79%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  522     1   522 ??       S       1      0   02:58 /System/Library/CoreServices/ReportCrash agent
+  971     1   971 ??       S<     -1      0   02:24 /bin/bash /opt/hca/start_hca.sh
+ 1864     1   971 ??       S<     -1      0   02:01 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1873  1864   971 ??       S<     -1      0   01:56 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1996  1014   971 ??       S<     -1      0   01:48 /bin/bash -e /Users/runner/work/_temp/cc96f113-eae6-443f-8b11-4bcddbbbfcaa.sh
+ 1997  1996   971 ??       S<     -1      0   01:48 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 1998  1997  1998 ??       S<s     0      0   01:47 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1998  1998 ??       S<      0      0   01:47 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 3962  1997   971 ??       S<     -1      0   00:01 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 3971  3962   971 ??       R<     -1      0   00:01 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 3972  3971   971 ??       R<     -1      0   00:00 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 3978  3972   971 ??       R<     -1      0   00:00 dotnet exec /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/csharp-mcp-worker.dll
+ 3982  3972   971 ??       R<     -1      0   00:00 dotnet restore DotnetProbe.slnx
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.06]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.11]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.16]   Starting:    CSharpMcp.Worker.Tests
