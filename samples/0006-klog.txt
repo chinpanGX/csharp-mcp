@@ -1,0 +1,9 @@
+12:27:02.758 worker=19995 KillChildren start mode=netkill pgrp=996 ppid=19952
+12:27:02.762 worker=19995 proc_listchildpids(19995, size=64) = 1; buffer[0..8] = 20095,0,0,0,0,0,0,0
+12:27:02.763 worker=19995 proc_listchildpids(20095, size=64) = 1; buffer[0..8] = 20192,0,0,0,0,0,0,0
+12:27:02.763 worker=19995 [20095] Process.Kill(); children = 20192
+12:27:02.764 worker=19995 proc_listchildpids(20192, size=64) = 1; buffer[0..8] = 20194,0,0,0,0,0,0,0
+12:27:02.764 worker=19995 [20192] Process.Kill(); children = 20194
+12:27:02.764 worker=19995 proc_listchildpids(20194, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+12:27:02.765 worker=19995 [20194] Process.Kill(); children = 
+12:27:02.765 worker=19995 KillChildren end (netkill)
