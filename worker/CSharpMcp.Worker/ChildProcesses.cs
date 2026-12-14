@@ -61,6 +61,16 @@ internal static class ChildProcesses
             Debug($"KillChildren end ({mode})");
             return;
         }
+        if (mode == "netkill")
+        {
+            // 子は自分でたどり、終わらせるのだけ .NET の Process.Kill()(木をたどらない)を使う
+            foreach (var pid in ChildPids(Environment.ProcessId))
+            {
+                NetKill(pid);
+            }
+            Debug("KillChildren end (netkill)");
+            return;
+        }
         if (mode == "staged")
         {
             Pause();
@@ -78,8 +88,10 @@ internal static class ChildProcesses
                 Debug($"child pid={pid} pgid={getpgid(pid)}; GetProcessById");
                 using var child = Process.GetProcessById(pid);
                 Debug($"child pid={pid}; Kill(entireProcessTree)");
+                Put($"{Environment.ProcessId}-1-before", Ps());
                 child.Kill(entireProcessTree: true);
                 Debug($"child pid={pid}; killed");
+                Put($"{Environment.ProcessId}-2-after", Ps());
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
             {
@@ -170,6 +182,68 @@ internal static class ChildProcesses
             p.Dispose();
         }
         return all.Length;
+    }
+
+    static void NetKill(int pid)
+    {
+        var children = ChildPids(pid);
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            p.Kill();
+            Debug($"[{pid}] Process.Kill(); children = {string.Join(",", children)}");
+        }
+        catch (ArgumentException e)
+        {
+            Debug($"[{pid}] {e.Message}");
+        }
+        foreach (var child in children)
+        {
+            NetKill(child);
+        }
+    }
+
+    static string Ps()
+    {
+        if (Environment.GetEnvironmentVariable("CSMCP_DEBUG_PUT") is not { Length: > 0 })
+        {
+            return "";
+        }
+        using var ps = Process.Start(new ProcessStartInfo("ps", "-axo pid,ppid,pgid,stat,etime,command") { RedirectStandardOutput = true })!;
+        var text = ps.StandardOutput.ReadToEnd();
+        ps.WaitForExit();
+        return text;
+    }
+
+    // 調査用。止める直前と直後の状態を、ワーカー自身がリポジトリの別のブランチに書く(直後にマシンが止まっても残るように)
+    static void Put(string name, string text)
+    {
+        if (Environment.GetEnvironmentVariable("CSMCP_DEBUG_PUT") is not { Length: > 0 } branch)
+        {
+            return;
+        }
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var request = new HttpRequestMessage(HttpMethod.Put,
+                $"https://api.github.com/repos/{Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")}/contents/w/{name}.txt");
+            request.Headers.Add("Authorization", "Bearer " + Environment.GetEnvironmentVariable("GITHUB_TOKEN"));
+            request.Headers.Add("User-Agent", "csharp-mcp-debug");
+            request.Headers.Add("Accept", "application/vnd.github+json");
+            var body = new System.Text.Json.Nodes.JsonObject
+            {
+                ["message"] = name,
+                ["branch"] = branch,
+                ["content"] = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{DateTime.UtcNow:HH:mm:ss.fff}\n{text}")),
+            };
+            request.Content = new StringContent(body.ToJsonString());
+            using var response = http.Send(request);
+            Debug($"put {name}: {(int)response.StatusCode}");
+        }
+        catch (Exception e)
+        {
+            Debug($"put {name}: {e.GetType().Name} {e.Message}");
+        }
     }
 
     static void Pause() => Thread.Sleep(4000);

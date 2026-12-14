@@ -14,8 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 間を置かない 4 通り。stop: SIGSTOP を送る。enum: すべてのプロセスを調べる。fast: どちらもしない(SIGKILL だけ)
-        mode: [fast-stop-enum, fast-stop, fast-enum, fast]
+        # default: 元のまま(.NET の Process.Kill(entireProcessTree: true))。default-put: 元のままで、止める直前と直後をワーカーが外へ書く
+        # fast: 子を自分でたどり、SIGKILL だけ送る。netkill: 子を自分でたどり、.NET の Process.Kill() で終わらせる
+        mode: [default, default-put, fast, netkill]
         case: [a, b]
     runs-on: macos-latest
     timeout-minutes: 40
@@ -24,6 +25,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       CASE: ${{ matrix.mode }}-${{ matrix.case }}
       CSMCP_DEBUG_MODE: ${{ matrix.mode }}
+      CSMCP_DEBUG_PUT: ${{ matrix.mode == 'default-put' && format('dbglog/{0}-{1}-{2}-w', github.run_id, matrix.mode, matrix.case) || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

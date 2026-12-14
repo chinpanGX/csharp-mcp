@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -19,7 +20,14 @@ BRANCH = f"dbglog/{os.environ['GITHUB_RUN_ID']}-{os.environ['CASE']}"
 
 
 def sh(line):
-    return subprocess.run(line, shell=True, capture_output=True, text=True).stdout
+    # ps などが返らなくなっても、見張り役は止まらないようにする
+    try:
+        return subprocess.run(line, shell=True, capture_output=True, text=True, timeout=8).stdout
+    except subprocess.TimeoutExpired:
+        return f"TIMEOUT: {line}\n"
+
+
+API_LOCK = threading.Lock()
 
 
 def api(method, path, body):
@@ -27,9 +35,18 @@ def api(method, path, body):
         f"https://api.github.com/repos/{REPO}/{path}", data=json.dumps(body).encode(), method=method,
         headers={"Authorization": f"Bearer {TOKEN}", "Accept": "application/vnd.github+json"})
     try:
-        urllib.request.urlopen(request, timeout=20).read()
+        with API_LOCK:
+            urllib.request.urlopen(request, timeout=20).read()
     except Exception as e:  # 記録できなくても、計測は続ける
         print(f"api {path}: {e}", flush=True)
+
+
+def pulse():
+    # プロセスを起動しない生存の印。ps が返らないのか、マシンごと止まったのかを見分ける
+    while True:
+        api("PUT", f"contents/pulse/{int(time.time())}.txt",
+            {"message": "pulse", "branch": BRANCH, "content": base64.b64encode(str(os.getloadavg()).encode()).decode()})
+        time.sleep(10)
 
 
 def put(name, text):
@@ -44,6 +61,8 @@ def stopped(snapshot):
 
 def rescue():
     api("POST", "git/refs", {"ref": f"refs/heads/{BRANCH}", "sha": os.environ["GITHUB_SHA"]})
+    api("POST", "git/refs", {"ref": f"refs/heads/{BRANCH}-w", "sha": os.environ["GITHUB_SHA"]})
+    threading.Thread(target=pulse, daemon=True).start()
     history, streak, n, beat, kill_size, gone = [], 0, 0, time.time(), 0, False
     put("0000-start", f"rescuer pid={os.getpid()} pgrp={os.getpgrp()}\n" + sh(PS + " | cut -c1-200"))
     while True:
