@@ -1,0 +1,30 @@
+12:59:44
+{ 37.79 32.17 14.51 }
+System-wide memory free percentage: 79%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  522     1   522 ??       S       1      0   02:05 /System/Library/CoreServices/ReportCrash agent
+  971     1   971 ??       S<      1      0   01:31 /bin/bash /opt/hca/start_hca.sh
+ 1864     1   971 ??       S<      1      0   01:08 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1873  1864   971 ??       S<      1      0   01:03 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 1996  1014   971 ??       S<      1      0   00:55 /bin/bash -e /Users/runner/work/_temp/cc96f113-eae6-443f-8b11-4bcddbbbfcaa.sh
+ 1997  1996   971 ??       S<      1      0   00:55 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 1998  1997  1998 ??       S<s     0      0   00:54 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 1999  1998  1998 ??       S<      0      0   00:54 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2168  1997   971 ??       S<      1      0   00:49 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2176  2168   971 ??       S<      1      0   00:49 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 2178  2176   971 ??       R<      1      0   00:48 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 2899  2178   971 ??       R<      1      0   00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 2909  2178   971 ??       R<      1      0   00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "foo", type: "public class Foo", declaration: "public void Dispose() {}", name: "Dispose") [84 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "derived", type: "public class Derived", declaration: "public override void Dispose()", name: "Dispose") [81 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "thing", type: "public interface IThing", declaration: "void Dispose();", name: "Dispose") [79 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedToAProjectThatRemovesItemsIsLeftToAReload [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.CancelledReloadLeavesThePreviousProjectsAndStopsReportingReloading [9 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileCreatedWhileTheProjectsWereLoadingIsNotTakenForARemovedFile [8 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.UnityReportsNothingAsNotSearched [104 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GivesTheSameAnswerAsRoslyn [13 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.DllMemberIncludesEveryImplementation [341 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.GlobalSuppressionIsAReference [661 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.WideHierarchyFinishesInTime [806 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatNoProjectCompilesDoesNotReloadEvenWhenAProjectIncludesFilesFromOutside [7 s]
