@@ -1,0 +1,30 @@
+12:26:55
+{ 15.21 26.27 23.67 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  512     1   512 ??       S      13:01 /System/Library/CoreServices/ReportCrash agent
+  996     1   996 ??       S<     12:16 /bin/bash /opt/hca/start_hca.sh
+ 1863     1   996 ??       S<     11:49 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2016  1029   996 ??       S<     11:37 /bin/bash -e /Users/runner/work/_temp/11360b61-7d78-4032-92dd-36791dbf8748.sh
+ 2017  2016   996 ??       S<     11:37 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2018  2017  2018 ??       S<s    11:37 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2019  2018  2018 ??       S<     11:37 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+16069  2017   996 ??       S<     02:18 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+16238 16069   996 ??       S<     02:17 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+16284 16238   996 ??       S<     02:16 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+16693     1 16693 ??       Ss     01:58 /System/Library/CoreServices/ReportCrash daemon
+19928 16284   996 ??       R<     00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+--- test log
+https://aka.ms/dotnet/sdk-not-found
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.<GetInstances>g__GetSdkFromGlobalSettings|5_2(String workingDirectory)
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.GetInstances(String workingDirectory, Boolean allowQueryAllRuntimes, Boolean allowAllDotnetLocations)+MoveNext()
+   at Microsoft.Build.Locator.MSBuildLocator.GetInstances(VisualStudioInstanceQueryOptions options)+MoveNext()
+   at System.Linq.Enumerable.IEnumerableWhereIterator`1.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.FirstOrDefault[TSource](IEnumerable`1 source)
+   at Microsoft.CodeAnalysis.MSBuild.NetCoreBuildHost.FindMSBuild(String projectOrSolutionFilePath, Boolean includeUnloadableInstances)
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceFailureTests.MissingSdkFailsTheLoadWithTheReason [213 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.ChangingAFileThatTheProjectRemovesIsIgnored [5 s]
+csharp-mcp-worker: MSBuild load failed: Microsoft.CodeAnalysis.MSBuild.RemoteInvocationException: An exception of type System.InvalidOperationException was thrown: Error while calling hostfxr function hostfxr_resolve_sdk2. Error code: -2147450725 Detailed error: A compatible .NET SDK was not found.
