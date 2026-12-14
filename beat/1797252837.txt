@@ -1,0 +1,26 @@
+12:53:57
+{ 64.32 42.74 18.35 }
+System-wide memory free percentage: 80%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  563     1   563 ??       S       1      0   01:33 /System/Library/CoreServices/ReportCrash agent
+ 1002     1  1002 ??       S<      1      0   00:56 /bin/bash /opt/hca/start_hca.sh
+ 1899     1  1002 ??       S<      1      0   00:29 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1933  1899  1002 ??       S<      1      0   00:25 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2118  1039  1002 ??       S<      1      0   00:14 /bin/bash -e /Users/runner/work/_temp/8093c62f-1be1-4dce-ad45-43163c7ff47c.sh
+ 2122  2118  1002 ??       S<      1      0   00:14 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2177  2122  2177 ??       S<s     0      0   00:14 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2182  2177  2177 ??       S<      0      0   00:14 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2202  2122  1002 ??       S<      1      0   00:09 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 2212  2202  1002 ??       R<      1      0   00:07 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 2216  2212  1002 ??       R<      1      0   00:07 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 2340  2216  1002 ??       R<      1      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 2341  2216  1002 ??       R<      1      0   00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+Test run for /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.14]   Discovering: CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.25]   Discovered:  CSharpMcp.Worker.Tests
+[xUnit.net 00:00:00.29]   Starting:    CSharpMcp.Worker.Tests
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "model", type: "public class Model", declaration: "PropertyChangedEventHandler PropertyChanged", name: "PropertyChanged") [4 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "message", type: "public class Failure", declaration: "public override string Message", name: "Message") [239 ms]
