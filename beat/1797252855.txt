@@ -1,0 +1,33 @@
+12:54:15
+{ 46.05 36.83 22.14 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  518     1   518 ??       S       1      0   06:59 /System/Library/CoreServices/ReportCrash agent
+ 1022     1  1022 ??       S<     -4      0   06:04 /bin/bash /opt/hca/start_hca.sh
+ 1921     1  1022 ??       S<     -4      0   05:38 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1927  1921  1022 ??       S<     -4      0   05:34 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2068  1052  1022 ??       S<     -4      0   05:21 /bin/bash -e /Users/runner/work/_temp/a2de1d9a-648d-4fd1-acc3-0e62d27fc13e.sh
+ 2069  2068  1022 ??       S<     -4      0   05:21 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2070  2069  2070 ??       S<s     0      0   05:21 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2071  2070  2070 ??       S<      0      0   05:21 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 6091  2069  1022 ??       S<     -4      0   01:59 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 6120  6091  1022 ??       S<     -4      0   01:57 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 6151  6120  1022 ??       R<     -4      0   01:57 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 8945  6151  1022 ??       R<     -4      0   00:04 dotnet restore DotnetProbe.slnx
+ 8957  6151  1022 ??       R<     -4      0   00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 8960  8945  1022 ??       R<     -4      0   00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 8961  8945  1022 ??       R<     -4      0   00:02 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 8974  6151  1022 ??       R<     -4      0   00:00 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.PicksUpChangedFiles [85 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.TypeSearchDoesNotRepeatConstructorCalls [94 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnreadableFileDoesNotStopTheOthers [57 ms]
+csharp-mcp-worker: failed to read Assets/Core/Health.cs: Access to the path '/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-worker-kcctht/Assets/Core/Health.cs' is denied.
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.ReloadKeepsFilesNotYetInAnyCsproj [75 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.PositionWithoutSymbolIsAnError [48 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.WritesFilterReturnsOnlyWrites [66 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.MethodGroupIsAReferenceNotACall [71 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnreadableFileFailsTheFirstLoad [110 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FlagsUnityMessagesAndSerializedFields [288 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FindsImplementationsOfAnInterface [62 ms]
+  Passed CSharpMcp.Worker.Tests.ProtocolTests.InitializeAnswersAndReportsLoadingThenReady [73 ms]
