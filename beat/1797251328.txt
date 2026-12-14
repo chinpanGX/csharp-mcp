@@ -1,0 +1,30 @@
+12:28:47
+{ 22.26 32.71 30.86 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      15:14 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     14:09 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     13:38 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1031   989 ??       S<     13:21 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     13:20 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    13:19 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     13:19 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+17830  2114   989 ??       S<     02:31 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+17940 17830   989 ??       S<     02:30 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+17974 17940   989 ??       R<     02:29 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+22378 17974   989 ??       R<     00:01 dotnet restore DotnetProbe.slnx
+22384 22378   989 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+22385 22378   989 ??       R<     00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+Install the [9.9.999] .NET SDK or update [/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-dotnet-fJAwVD/global.json] to match an installed SDK.
+Learn about SDK resolution:
+https://aka.ms/dotnet/sdk-not-found
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.<GetInstances>g__GetSdkFromGlobalSettings|5_2(String workingDirectory)
+   at Microsoft.Build.Locator.DotNetSdkLocationHelper.GetInstances(String workingDirectory, Boolean allowQueryAllRuntimes, Boolean allowAllDotnetLocations)+MoveNext()
+   at Microsoft.Build.Locator.MSBuildLocator.GetInstances(VisualStudioInstanceQueryOptions options)+MoveNext()
+   at System.Linq.Enumerable.IEnumerableWhereIterator`1.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.FirstOrDefault[TSource](IEnumerable`1 source)
+   at Microsoft.CodeAnalysis.MSBuild.NetCoreBuildHost.FindMSBuild(String projectOrSolutionFilePath, Boolean includeUnloadableInstances)
+   at Microsoft.CodeAnalysis.MSBuild.AbstractBuildHost.FindBestMSBuild(String projectOrSolutionFilePath)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
