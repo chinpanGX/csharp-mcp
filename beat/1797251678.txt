@@ -1,0 +1,29 @@
+12:34:38
+{ 32.78 34.91 18.68 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  530     1   530 ??       S       1      0   04:11 /System/Library/CoreServices/ReportCrash agent
+ 1012     1  1012 ??       S<     -4      0   03:26 /bin/bash /opt/hca/start_hca.sh
+ 1884     1  1012 ??       S<     -4      0   03:00 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1967  1884  1012 ??       S<     -4      0   02:55 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2154  1042  1012 ??       S<     -4      0   02:42 /bin/bash -e /Users/runner/work/_temp/90aaf6f7-994f-41ce-8b35-a58cd9ceb683.sh
+ 2155  2154  1012 ??       S<     -4      0   02:42 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2156  2155  2156 ??       S<s     0      0   02:42 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2157  2156  2156 ??       S<      0      0   02:42 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 4908  2155  1012 ??       S<     -4      0   00:19 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 4990  4908  1012 ??       S<     -4      0   00:18 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 4997  4990  1012 ??       R<     -4      0   00:18 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 5286  4997  1012 ??       R<     -4      0   00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "broken csproj added") [113 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "project added") [362 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "file edited keeping its time") [144 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "dll missing") [244 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "file moved to another project") [97 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "project reference to a missing project") [113 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "nullable") [97 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "file deleted") [75 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "file edited without a notification") [47 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "loose file registered in another project and edite"···) [50 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "project reference removed") [118 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.ReloadEqualsAFreshLoad(change: "analyzer added") [164 ms]
