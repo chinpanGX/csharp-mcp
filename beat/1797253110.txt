@@ -1,0 +1,30 @@
+12:58:30
+{ 28.79 31.38 18.88 }
+System-wide memory free percentage: 74%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  465     1   465 ??       S       1      0   06:18 /System/Library/CoreServices/ReportCrash agent
+  998     1   998 ??       S<     -3      0   05:27 /bin/bash /opt/hca/start_hca.sh
+ 1828     1   998 ??       S<     -3      0   05:03 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1833  1828   998 ??       S<     -3      0   04:59 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2012  1030   998 ??       S<     -3      0   04:50 /bin/bash -e /Users/runner/work/_temp/adba2691-c166-4514-a786-f7462114a766.sh
+ 2013  2012   998 ??       S<     -3      0   04:50 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2014  2013  2014 ??       S<s     0      0   04:49 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2015  2014  2014 ??       S<      0      0   04:49 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 2538     1   998 ??       S<     -3      0   04:08 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+ 5286  2013   998 ??       S<     -3      0   01:59 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 5293  5286   998 ??       S<     -3      0   01:58 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 5294  5293   998 ??       R<     -3      0   01:58 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 8010  5294   998 ??       R<     -3      0   00:02 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Micro
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "local", kind: "all", expected: False) [35 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicClass", kind: "implementations", expected: True) [27 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PrivateStruct", kind: "all", expected: False) [20 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StaticMethod", kind: "all", expected: True) [20 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Worker_UsesServerGc [63 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_CompilesProjectsAndDependencies [175 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [467 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [111 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [653 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [778 ms]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheInputOfTheWorkerCloses [8 s]
+  Passed CSharpMcp.Worker.Tests.BuildHostExitTests.BuildHostEndsWhenTheWorkerIsKilledOnWindows [3 ms]
