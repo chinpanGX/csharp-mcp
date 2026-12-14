@@ -1,0 +1,33 @@
+12:22:07
+{ 47.37 47.88 32.85 }
+System-wide memory free percentage: 78%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  479     1   479 ??       S      08:34 /System/Library/CoreServices/ReportCrash agent
+  989     1   989 ??       S<     07:29 /bin/bash /opt/hca/start_hca.sh
+ 1937     1   989 ??       S<     06:58 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1988  1937   989 ??       S<     06:53 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2112  1031   989 ??       S<     06:41 /bin/bash -e /Users/runner/work/_temp/7e6de953-7dcb-457a-b381-f13c790e71e6.sh
+ 2114  2112   989 ??       S<     06:40 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2114  2119 ??       S<s    06:39 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     06:39 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+ 6962  2114   989 ??       S<     02:45 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 6969  6962   989 ??       S<     02:43 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+ 6973  6969   989 ??       R<     02:43 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+10983  6973   989 ??       S<     00:08 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+11177 10983   989 ??       S<     00:05 /bin/sh -c . /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/MSBuildTemploGNle/tmp5869ef585ed64c3188fbce610a8f7f67.exec.cmd
+11194  6973   989 ??       R<     00:03 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+11215  6973   989 ??       R<     00:01 dotnet --roll-forward LatestMajor /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/BuildHost-netcore/Microsoft.CodeAna
+11222 11177   989 ??       S<     00:01 sleep 1
+--- test log
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.NotLoadedIsAnError [125 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.CallsFilterReturnsOnlyCallsToThatImplementation [118 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.IncrementIsAWrite [122 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.InterfaceMemberIncludesCallsToEveryImplementation [77 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FindsDefinitionAndCallsAcrossProjects [107 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.NewFileGoesToTheProjectOfItsAsmdef [62 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnknownFileIsAnError [61 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.FailedReloadKeepsThePreviousWorkspace [46 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.RemovedFolderRemovesItsDocuments [303 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.ResultsAreSortedByPathThenPosition [841 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.UnreadableFileKeepsThePreviousProjectsOnReload [139 ms]
+  Passed CSharpMcp.Worker.Tests.ReferenceFinderTests.MovedFolderAddsItsFiles [104 ms]
