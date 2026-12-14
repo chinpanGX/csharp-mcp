@@ -1,0 +1,31 @@
+12:37:17
+{ 28.87 33.36 20.89 }
+System-wide memory free percentage: 76%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  530     1   530 ??       S       1      0   06:51 /System/Library/CoreServices/ReportCrash agent
+ 1012     1  1012 ??       S<     -4      0   06:06 /bin/bash /opt/hca/start_hca.sh
+ 1884     1  1012 ??       S<     -4      0   05:40 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1967  1884  1012 ??       S<     -4      0   05:35 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2154  1042  1012 ??       S<     -4      0   05:22 /bin/bash -e /Users/runner/work/_temp/90aaf6f7-994f-41ce-8b35-a58cd9ceb683.sh
+ 2155  2154  1012 ??       S<     -4      0   05:22 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2156  2155  2156 ??       S<s     0      0   05:22 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2157  2156  2156 ??       S<      0      0   05:22 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 9119  2155  1012 ??       S<     -4      0   00:16 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 9122  9119  1012 ??       S<     -4      0   00:15 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 9123  9122  1012 ??       R<     -4      0   00:15 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 9200  9123  1012 ??       R<     -4      0   00:06 dotnet restore DotnetProbe.slnx
+ 9401  9200  1012 ??       R<     -4      0   00:04 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 9406  9200  1012 ??       R<     -4      0   00:04 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.CompileAsync_Canceled_Throws [54 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_MetadataSymbol_ProjectsThatReferenceTheDll [128 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SourceSymbol_DefiningProjectAndItsDependents [171 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.Dependents_SymbolThatStaysInItsProject_Nothing [78 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file name changed in case only") [199 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file moved to another project") [177 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project reference removed") [885 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "broken csproj added") [583 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file shared by two projects") [226 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "file moved to another project and edited") [195 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "nullable") [359 ms]
+  Passed CSharpMcp.Worker.Tests.IncrementalReloadTests.UndoingAChangeEqualsAFreshLoad(change: "project reference to a missing project") [228 ms]
