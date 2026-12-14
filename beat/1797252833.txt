@@ -1,0 +1,32 @@
+12:53:53
+{ 44.18 35.76 21.34 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT JOBC   SESS ELAPSED COMMAND
+  518     1   518 ??       S       1      0   06:37 /System/Library/CoreServices/ReportCrash agent
+ 1022     1  1022 ??       S<     -4      0   05:42 /bin/bash /opt/hca/start_hca.sh
+ 1921     1  1022 ??       S<     -4      0   05:16 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 1927  1921  1022 ??       S<     -4      0   05:12 /Users/runner/.dotnet/sdk/11.0.100/Roslyn/bincore/VBCSCompiler -pipename:Vw7kif54WESmmLUtjjIp+rbcsnVtLEyRr9Mp+Bmb0y8
+ 2068  1052  1022 ??       S<     -4      0   04:59 /bin/bash -e /Users/runner/work/_temp/a2de1d9a-648d-4fd1-acc3-0e62d27fc13e.sh
+ 2069  2068  1022 ??       S<     -4      0   04:59 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 
+ 2070  2069  2070 ??       S<s     0      0   04:59 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2071  2070  2070 ??       S<      0      0   04:59 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csha
+ 6091  2069  1022 ??       S<     -4      0   01:37 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+ 6120  6091  1022 ??       S<     -4      0   01:35 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbo
+ 6151  6120  1022 ??       R<     -4      0   01:35 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpM
+ 8406  6151  1022 ??       R<     -4      0   00:02 dotnet restore DotnetProbe.slnx
+ 8408  8406  1022 ??       R<     -4      0   00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 8409  8406  1022 ??       S<     -4      0   00:01 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+ 8417  6151  1022 ??       R<     -4      0   00:01 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.XamlRazorAndCshtmlFilesAreReportedAsNotSearched [9 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.OpensTheSlnLikeTheSlnx [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetPastTheEndOfTheFileIsInvalid [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.GeneratedUsingsAreLoadedButBinObjSourcesAndRemovedFilesAreNot [2 s]
+  Passed CSharpMcp.Worker.Tests.DotnetFileChangeTests.FileAddedOutsideEveryProjectFolderIsLeftToAReloadEvenWhenTheRootIsUnderADotFolder [6 s]
+  Passed CSharpMcp.Worker.Tests.DotnetWorkspaceTests.ByteOffsetInsideAMultibyteCharacterIsAnErrorOfTheRequest [2 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "model", type: "public class Model", declaration: "PropertyChangedEventHandler PropertyChanged", name: "PropertyChanged") [284 ms]
+  Passed CSharpMcp.Worker.Tests.DotnetReloadTests.SearchesAreAnsweredFromThePreviousProjectsWhileReloading [16 s]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "message", type: "public class Failure", declaration: "public override string Message", name: "Message") [210 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "explicit", type: "public class Explicit", declaration: "void IDisposable.Dispose()", name: "Dispose") [124 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "foo", type: "public class Foo", declaration: "public void Dispose() {}", name: "Dispose") [80 ms]
+  Passed CSharpMcp.Worker.Tests.HierarchySearchTests.FindsOnlyTheReferencesOfThatMember(mark: "derived", type: "public class Derived", declaration: "public override void Dispose()", name: "Dispose") [136 ms]
