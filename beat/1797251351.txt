@@ -1,0 +1,29 @@
+12:29:11
+{ 10.07 19.50 21.88 }
+System-wide memory free percentage: 77%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  546     1   546 ??       S      15:27 /System/Library/CoreServices/ReportCrash agent
+ 1018     1  1018 ??       S<     14:32 /bin/bash /opt/hca/start_hca.sh
+ 1911     1  1018 ??       S<     14:05 /Users/runner/.dotnet/sdk/11.0.100/MSBuild /nologo /nodemode:8
+ 2112  1054  1018 ??       S<     13:48 /bin/bash -e /Users/runner/work/_temp/9487b57d-9f29-4786-8403-a591b10dd66d.sh
+ 2117  2112  1018 ??       S<     13:48 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python .github/debug-watch.py 6 420 dotnet
+ 2119  2117  2119 ??       S<s    13:48 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     13:47 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+20765  2117  1018 ??       S<     01:40 dotnet test worker/CSharpMcp.Worker.Tests -c Release --no-build --logger console;verbosity=normal
+20773 20765  1018 ??       R<     01:39 /Users/runner/.dotnet/dotnet exec /Users/runner/.dotnet/sdk/11.0.100/vstest.console.dll --framework:.NETCoreApp,Version=v10.0 --logger:console;verbosity=normal 
+20774 20773  1018 ??       R<     01:38 /Users/runner/.dotnet/dotnet exec --runtimeconfig /Users/runner/work/csharp-mcp/csharp-mcp/worker/CSharpMcp.Worker.Tests/bin/Release/net10.0/CSharpMcp.Worker.Te
+23332 20774  1018 ??       R<     00:00 dotnet restore DotnetProbe.slnx
+23333 20774  1018 ??       R<     00:00 dotnet restore DotnetProbe.slnx
+--- test log
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "InternalClass.InternalClassMethod", kind: "all", expected: True) [22 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "PublicProperty", kind: "writes", expected: True) [19 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "VirtualMethod", kind: "implementations", expected: True) [37 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StructMethod", kind: "all", expected: True) [16 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "NestedMethod", kind: "all", expected: False) [21 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "SealedClass.VirtualMethod", kind: "implementations", expected: False) [18 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "InterfaceMethod", kind: "implementations", expected: True) [19 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "StructMethod", kind: "implementations", expected: False) [21 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "SealedInternalClass", kind: "all", expected: False) [20 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "NestedStruct", kind: "all", expected: False) [21 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "InternalClass", kind: "calls", expected: False) [20 ms]
+  Passed CSharpMcp.Worker.Tests.PrecompilerTests.SearchesDependents(name: "Field", kind: "all", expected: True) [19 ms]
