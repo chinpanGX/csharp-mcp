@@ -1,0 +1,9 @@
+12:26:58.287 worker=19818 KillChildren start mode=fast pgrp=1018 ppid=17074
+12:26:58.294 worker=19818 proc_listchildpids(19818, size=64) = 1; buffer[0..8] = 19846,0,0,0,0,0,0,0
+12:26:58.295 worker=19818 proc_listchildpids(19846, size=64) = 1; buffer[0..8] = 19857,0,0,0,0,0,0,0
+12:26:58.296 worker=19818 [19846] SIGSTOP = -2; enumerated -1; children = 19857; SIGKILL = 0
+12:26:58.297 worker=19818 proc_listchildpids(19857, size=64) = 1; buffer[0..8] = 19858,0,0,0,0,0,0,0
+12:26:58.297 worker=19818 [19857] SIGSTOP = -2; enumerated -1; children = 19858; SIGKILL = 0
+12:26:58.297 worker=19818 proc_listchildpids(19858, size=64) = 0; buffer[0..8] = 0,0,0,0,0,0,0,0
+12:26:58.297 worker=19818 [19858] SIGSTOP = -2; enumerated -1; children = ; SIGKILL = 0
+12:26:58.297 worker=19818 KillChildren end (fast)
