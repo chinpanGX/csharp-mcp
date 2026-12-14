@@ -1,0 +1,28 @@
+12:31:07
+{ 14.54 17.72 20.83 }
+System-wide memory free percentage: 79%
+  PID  PPID  PGID TTY      STAT ELAPSED COMMAND
+  546     1   546 ??       R      17:24 /System/Library/CoreServices/ReportCrash agent
+ 1018     1  1018 ??       S<     16:29 /bin/bash /opt/hca/start_hca.sh
+ 2119     1  2119 ??       S<s    15:45 sudo -E /opt/homebrew/opt/python@3.15/bin/python3.15 /Users/runner/work/csharp-mcp/csharp-mcp/.github/debug-watch.py rescue
+ 2120  2119  2119 ??       S<     15:44 /opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python /Users/runner/work/csharp-mcp/cshar
+25871     1 25871 ??       Ss     00:21 /System/Library/CoreServices/ReportCrash daemon
+26436     1  1018 ??       R<     00:05 dotnet restore DotnetProbe.slnx
+26567 26436  1018 ??       R<     00:03 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+26568 26436  1018 ??       R<     00:03 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+26570     1  1018 ??       R<     00:03 dotnet restore DotnetProbe.slnx
+26600 26570  1018 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+26601 26570  1018 ??       R<     00:00 /Users/runner/.dotnet/dotnet /Users/runner/.dotnet/sdk/11.0.100/MSBuild.dll /noautoresponse /nologo /nodemode:1 /nodeReuse:true /low:false
+--- test log
+   at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+The active test run was aborted. Reason: Test host process crashed : Process path: /Users/runner/.dotnet/dotnet
+csharp-mcp-worker: failed to read Assets/Core/Health.cs: Access to the path '/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/csharp-mcp-worker-HgbeU3/Assets/Core/Health.cs' is denied.
+
+
+Test Run Aborted.
+Total tests: Unknown
+     Passed: 159
+     Failed: 1
+ Total time: 1.1436 Minutes
